@@ -1,6 +1,11 @@
 [tool.ruff]
 target-version = "py312"
 line-length = 100
+exclude = [".agents", ".venv", "build"]
+
+[tool.ruff.lint]
+# Docker on Windows marks every copied file executable; the bit is meaningless here.
+ignore = ["EXE002"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
