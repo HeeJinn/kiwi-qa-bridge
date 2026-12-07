@@ -1,4 +1,24 @@
-from scripts.probe_kiwi import sanitize_text, sanitize_url, truncate_b64, version_at_least
+from scripts.probe_kiwi import (
+    normalize_url,
+    sanitize_text,
+    sanitize_url,
+    truncate_b64,
+    version_at_least,
+)
+
+
+def test_normalize_url_accepts_base_and_rpc_forms():
+    assert normalize_url("https://kiwi.example.com")[1] == "https://kiwi.example.com/xml-rpc"
+    assert normalize_url("https://kiwi.example.com/")[1] == "https://kiwi.example.com/xml-rpc"
+    assert (
+        normalize_url("https://kiwi.example.com/xml-rpc/")[0]
+        == "https://kiwi.example.com"
+    )
+
+
+def test_normalize_url_drops_dashboard_fragment_and_adds_scheme():
+    root, _ = normalize_url("kiwi.example.com:8080/#/run/42")
+    assert root == "http://kiwi.example.com:8080"
 
 
 def test_sanitize_url_hides_host_and_ids():

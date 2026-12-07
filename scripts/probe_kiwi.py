@@ -20,7 +20,7 @@ import getpass
 import re
 import socket
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -74,6 +74,19 @@ def truncate_b64(content: bytes) -> str:
     return f"<base64: {len(content)} bytes>"
 
 
+def normalize_url(raw: str) -> tuple[str, str]:
+    """Return (root, xmlrpc) from a base, xml-rpc, or pasted dashboard URL."""
+    value = raw.strip()
+    if "://" not in value:
+        value = "http://" + value
+    parts = urlsplit(value)
+    path = parts.path.rstrip("/")
+    for suffix in ("/xml-rpc", "/json-rpc"):
+        path = path.removesuffix(suffix)
+    root = f"{parts.scheme}://{parts.netloc}{path}".rstrip("/")
+    return root, root + "/xml-rpc"
+
+
 # --- probing helpers ----------------------------------------------------------
 
 
@@ -102,7 +115,7 @@ def fetch_statuses(rpc, errors: list[str]) -> tuple[list[dict], str]:
     for namespace in ("TestExecutionStatus", "TestCaseRunStatus"):
         try:
             rows = getattr(rpc, namespace).filter({})
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S112 - try the legacy namespace next
             continue
         if rows:
             return rows, namespace
@@ -260,7 +273,7 @@ def render_report(facts: dict) -> str:
         "",
         "## Run and executions",
         "",
-        f"| Fact | Value |",
+        "| Fact | Value |",
         "|---|---|",
         f"| Execution rows returned | {facts['execution_count']} |",
         f"| Working filter payload | {facts['execution_filter'] or 'unknown'} |",
@@ -301,7 +314,7 @@ def render_report(facts: dict) -> str:
             f"| add_comment | {yn(facts['write_test'].get('comment_ok'))} |",
             f"| add_attachment (execution) | {yn(facts['write_test'].get('execution_attachment_ok'))} |",
             f"| add_attachment (case fallback) | {yn(facts['write_test'].get('case_fallback_ok'))} |",
-            f"| update | skipped by design |",
+            "| update | skipped by design |",
             "",
             "The write test leaves one `[probe] connectivity check` comment and a 1x1 PNG.",
         ]
@@ -349,13 +362,14 @@ def main(argv: list[str] | None = None) -> int:
 
     socket.setdefaulttimeout(30)
 
-    base = input("Kiwi TCMS URL: ").strip()
+    base = input("Kiwi TCMS URL (base URL, e.g. https://kiwi.company.internal): ").strip()
     username = input("Username: ").strip()
     password = getpass.getpass("Password: ")
     run_id = args.run_id or int(input("Test Run ID: ").strip())
 
+    root, xmlrpc_url = normalize_url(base)
     print("\nConnecting (host hidden)...")
-    rpc = TCMS(base, username, password).exec
+    rpc = TCMS(xmlrpc_url, username, password).exec
 
     errors: list[str] = []
     version = fetch_version(rpc, errors)
@@ -414,7 +428,7 @@ def main(argv: list[str] | None = None) -> int:
     download = {}
     if urls:
         print("Testing attachment download (URL hidden)...")
-        download = download_probe(urls[0], base, username, password)
+        download = download_probe(urls[0], root, username, password)
         print(f"  no login: {download.get('unauth')} | cookie login: {download.get('auth')}")
     else:
         print("No image attachments to download-test.")
@@ -437,7 +451,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Write test: {write_result}")
 
     facts = {
-        "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        "timestamp": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"),
         "version": version,
         "version_ok_15_3": version_at_least(version, (15, 3)),
         "add_attachment_ok": add_attachment_ok if write_result else None,
