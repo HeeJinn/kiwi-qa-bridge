@@ -14,6 +14,10 @@ user. Non-goals: no application logic.
 
 ## T1 ⏳ Kiwi probe (`scripts/probe_kiwi.py`)
 
+Script written and unit-tested (sanitizers, report rendering). Awaiting one real
+run against the company server; the skill's `<probe>` placeholders stay until
+then.
+
 Goal: replace every **UNKNOWN** in `docs/PLAN.md §10` with a verified fact.
 
 Must do, printing a short readable report and writing sanitized JSON/markdown to

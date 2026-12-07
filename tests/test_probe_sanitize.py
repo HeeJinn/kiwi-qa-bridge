@@ -1,0 +1,30 @@
+from scripts.probe_kiwi import sanitize_text, sanitize_url, truncate_b64, version_at_least
+
+
+def test_sanitize_url_hides_host_and_ids():
+    out = sanitize_url("https://kiwi.internal.example/uploads/attachments/42/evidence.png?x=1")
+    assert "kiwi.internal" not in out
+    assert "42" not in out
+    assert out.startswith("<host>/uploads/attachments/")
+
+
+def test_sanitize_text_removes_urls_and_emails():
+    out = sanitize_text("see http://10.1.2.3/x?y=1 by qa.user@corp.example")
+    assert "10.1.2.3" not in out
+    assert "qa.user@corp.example" not in out
+
+
+def test_sanitize_text_truncates():
+    assert len(sanitize_text("x" * 1000)) == 300
+
+
+def test_truncate_b64_reports_length_only():
+    assert truncate_b64(b"abc") == "<base64: 3 bytes>"
+
+
+def test_version_at_least():
+    assert version_at_least("15.3", (15, 3)) is True
+    assert version_at_least("15.2.1", (15, 3)) is False
+    assert version_at_least("16.0", (15, 3)) is True
+    assert version_at_least(None, (15, 3)) is None
+    assert version_at_least("unknown", (15, 3)) is None
