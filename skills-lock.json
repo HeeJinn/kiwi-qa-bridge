@@ -1,0 +1,26 @@
+{
+  "skills": {
+    "developing-with-streamlit": {
+      "commit": "c69a265613f17cdd69d42e6f67b704214178fae5",
+      "computedHash": "f3a8a72566b27db4972db92d23cb59a944c10c9c5769f6bfb35d295472cdf397",
+      "skillPath": "developing-with-streamlit/SKILL.md",
+      "source": "streamlit/agent-skills",
+      "sourceType": "github"
+    },
+    "docker-compose-patterns": {
+      "commit": "1d27559be79a60dc6afae3f878a2d5099884b237",
+      "computedHash": "30b01258696260c56b321af1d1ca1201710df54dad5f2e25885a327e3a325971",
+      "skillPath": "skills/docker-compose-patterns/SKILL.md",
+      "source": "docker/skills",
+      "sourceType": "github"
+    },
+    "docker-project-foundations": {
+      "commit": "1d27559be79a60dc6afae3f878a2d5099884b237",
+      "computedHash": "431012ab73c6d8c7b4579a680a9b0c327a3218550c81c59a7eff2d68b20c30c2",
+      "skillPath": "skills/docker-project-foundations/SKILL.md",
+      "source": "docker/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

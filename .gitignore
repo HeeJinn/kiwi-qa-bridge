@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Secrets / local config
+.env
+.streamlit/secrets.toml
+
+# Workbooks and evidence never enter Git (see AGENTS.md)
+*.xlsx
+*.xls
+*.xlsm
+samples/
+out/
+tmp/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

@@ -1,0 +1,10 @@
+# Runtime (pinned for reproducible internal builds; see docs/PLAN.md)
+streamlit==1.68.0
+tcms-api==17.3
+openpyxl==3.1.5
+Pillow==13.0.0
+pandas==3.1.2
+
+# Dev / CI (same image, so `docker compose run --rm app pytest|ruff` works)
+pytest==9.2.0
+ruff==0.17.6

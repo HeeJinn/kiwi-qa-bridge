@@ -1,0 +1,10 @@
+services:
+  app:
+    build: .
+    image: kiwi-qa-bridge:local
+    ports:
+      - "${APP_PORT:-8501}:8501"
+    environment:
+      # Hint only; the tester's credentials are typed into the UI and never stored.
+      - TCMS_URL=${TCMS_URL:-}
+    restart: unless-stopped
