@@ -12,11 +12,14 @@ Files: `AGENTS.md`, `docs/{SPEC,PLAN,TASKS}.md`, `.gitignore`, `.dockerignore`,
 Verification: `git status` clean after the first commit; docs reviewed by the
 user. Non-goals: no application logic.
 
-## T1 ⏳ Kiwi probe (`scripts/probe_kiwi.py`)
+## T1 ✔ Kiwi probe (`scripts/probe_kiwi.py`)
 
-Script written and unit-tested (sanitizers, report rendering). Awaiting one real
-run against the company server; the skill's `<probe>` placeholders stay until
-then.
+Ran against the company server: Kiwi 17.2, execution attachments available,
+media needs a Django session and host rewrite. Report is committed at
+`.opencode/skills/kiwi-tcms-rpc/references/rpc_payloads.md`.
+
+Remaining: one `--write-test` run to prove `update`/`add_comment`/`add_attachment`
+permissions before T6.
 
 Goal: replace every **UNKNOWN** in `docs/PLAN.md §10` with a verified fact.
 

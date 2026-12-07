@@ -13,11 +13,22 @@ the company VPN, all files handled in memory.
 | Tests | `docker compose run --rm app pytest -q` |
 | Lint | `docker compose run --rm app ruff check .` |
 | Format | `docker compose run --rm app ruff format .` |
-| Probe Kiwi (Task 1) | `docker compose run --rm app python scripts/probe_kiwi.py` |
+| Probe Kiwi (Task 1) | see below |
+
+The probe must mount the references folder, otherwise its report stays inside the
+throwaway container:
+
+```powershell
+docker compose run --rm -v "${PWD}\.opencode\skills\kiwi-tcms-rpc\references:/report" `
+  app python scripts/probe_kiwi.py --out /report/rpc_payloads.md
+```
+
+Add `--write-test` to prove comment/attachment permissions (it adds one
+throwaway comment and a 1x1 PNG). It prompts for URL/username/password; never
+pass secrets on the command line.
 
 Everything runs in the `python:3.12-slim` image so local Python versions don't
-matter. The probe prompts for URL/username/password; never pass secrets on the
-command line.
+matter. No Kiwi credentials are baked into the image.
 
 ## Layout
 

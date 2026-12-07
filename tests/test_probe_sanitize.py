@@ -1,5 +1,6 @@
 from scripts.probe_kiwi import (
     normalize_url,
+    public_url,
     sanitize_text,
     sanitize_url,
     truncate_b64,
@@ -8,17 +9,25 @@ from scripts.probe_kiwi import (
 
 
 def test_normalize_url_accepts_base_and_rpc_forms():
-    assert normalize_url("https://kiwi.example.com")[1] == "https://kiwi.example.com/xml-rpc"
-    assert normalize_url("https://kiwi.example.com/")[1] == "https://kiwi.example.com/xml-rpc"
     assert (
-        normalize_url("https://kiwi.example.com/xml-rpc/")[0]
-        == "https://kiwi.example.com"
+        normalize_url("https://kiwi.example.com")[1]
+        == "https://kiwi.example.com/xml-rpc/"
     )
+    assert (
+        normalize_url("https://kiwi.example.com/")[1]
+        == "https://kiwi.example.com/xml-rpc/"
+    )
+    assert normalize_url("https://kiwi.example.com/xml-rpc/")[0] == "https://kiwi.example.com"
 
 
 def test_normalize_url_drops_dashboard_fragment_and_adds_scheme():
     root, _ = normalize_url("kiwi.example.com:8080/#/run/42")
     assert root == "http://kiwi.example.com:8080"
+
+
+def test_normalize_url_strips_run_and_case_pages():
+    assert normalize_url("https://kiwi.example.com/runs/4/")[0] == "https://kiwi.example.com"
+    assert normalize_url("https://host/kiwi/case/12/")[0] == "https://host/kiwi"
 
 
 def test_sanitize_url_hides_host_and_ids():
@@ -36,6 +45,15 @@ def test_sanitize_text_removes_urls_and_emails():
 
 def test_sanitize_text_truncates():
     assert len(sanitize_text("x" * 1000)) == 300
+
+
+def test_public_url_rewrites_internal_host_and_keeps_path():
+    out = public_url(
+        "https://web:8443/uploads/attachments/cases/56/a.jpg", "https://kiwi.example.com"
+    )
+    assert out == "https://kiwi.example.com/uploads/attachments/cases/56/a.jpg"
+    kept = public_url("https://kiwi.example.com/a.png", "https://kiwi.example.com")
+    assert kept == "https://kiwi.example.com/a.png"
 
 
 def test_truncate_b64_reports_length_only():

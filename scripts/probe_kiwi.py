@@ -22,7 +22,7 @@ import socket
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 import requests
 from tcms_api import TCMS
@@ -75,7 +75,7 @@ def truncate_b64(content: bytes) -> str:
 
 
 def normalize_url(raw: str) -> tuple[str, str]:
-    """Return (root, xmlrpc) from a base, xml-rpc, or pasted dashboard URL."""
+    """Return (root, xmlrpc) from a base, xml-rpc, or pasted Kiwi page URL."""
     value = raw.strip()
     if "://" not in value:
         value = "http://" + value
@@ -83,8 +83,11 @@ def normalize_url(raw: str) -> tuple[str, str]:
     path = parts.path.rstrip("/")
     for suffix in ("/xml-rpc", "/json-rpc"):
         path = path.removesuffix(suffix)
+    # Pasted UI links look like /runs/4/, /case/12/ or /plan/3/; keep any install prefix.
+    for marker in ("/runs/", "/run/", "/cases/", "/case/", "/plans/", "/plan/", "/testcases/"):
+        path = path.split(marker)[0]
     root = f"{parts.scheme}://{parts.netloc}{path}".rstrip("/")
-    return root, root + "/xml-rpc"
+    return root, root + "/xml-rpc/"
 
 
 # --- probing helpers ----------------------------------------------------------
@@ -138,6 +141,12 @@ def fetch_executions(rpc, run_id: int) -> tuple[dict | None, list[dict], list[st
     return None, [], failures
 
 
+def fetch_by_pk(rpc, namespace: str, pk: int):
+    """Kiwi 17 removed `<Namespace>.get`; `filter` works on every supported version."""
+    rows = getattr(rpc, namespace).filter({"pk": pk})
+    return rows[0] if rows else None
+
+
 def case_id_of(row: dict) -> int | None:
     value = row.get("case") or row.get("case_id")
     if isinstance(value, dict):
@@ -151,9 +160,21 @@ def attachment_urls(attachments: list[dict]) -> list[str]:
     return [a["url"] for a in attachments if str(a.get("url", "")).lower().endswith(IMAGE_EXTS)]
 
 
-def download_probe(url: str, base: str, username: str, password: str) -> dict:
-    """Is the attachment URL readable without a login? If not, try a cookie login."""
-    result = {"unauth": None, "auth": None}
+def public_url(url: str, root: str) -> str:
+    """Attachments come back with the server's internal host (e.g. web:8443)."""
+    base, parts = urlsplit(root), urlsplit(url)
+    return urlunsplit((base.scheme, base.netloc, parts.path, parts.query, ""))
+
+
+def download_probe(url: str, root: str, username: str, password: str) -> dict:
+    """Attachment access on this server: nginx 403 unless a Django session is sent."""
+    target = public_url(url, root)
+    result = {
+        "host_rewritten": urlsplit(url).netloc != urlsplit(root).netloc,
+        "unauth": None,
+        "auth": None,
+        "login_endpoint": None,
+    }
 
     def describe(resp: requests.Response) -> str:
         ctype = resp.headers.get("content-type", "?")
@@ -161,35 +182,40 @@ def download_probe(url: str, base: str, username: str, password: str) -> dict:
         return f"HTTP {resp.status_code}, {ctype} ({kind})"
 
     try:
-        resp = requests.get(url, timeout=20, stream=True)
+        resp = requests.get(target, timeout=20, stream=True)
         resp.close()
         result["unauth"] = describe(resp)
         if resp.status_code == 200 and resp.headers.get("content-type", "").startswith("image/"):
             return result
     except Exception as exc:  # noqa: BLE001
         result["unauth"] = f"error: {sanitize_text(exc)}"
-        return result
 
-    try:
-        session = requests.Session()
-        login_page = session.get(base.rstrip("/") + "/login/", timeout=20)
-        token = re.search(
-            r'name="csrfmiddlewaretoken"\s+value="([^"]+)"', login_page.text
-        )
-        data = {"username": username, "password": password, "next": "/"}
-        if token:
-            data["csrfmiddlewaretoken"] = token.group(1)
-        session.post(
-            base.rstrip("/") + "/login/",
-            data=data,
-            headers={"Referer": base.rstrip("/") + "/login/"},
-            timeout=20,
-        )
-        resp = session.get(url, timeout=20, stream=True)
-        resp.close()
-        result["auth"] = describe(resp)
-    except Exception as exc:  # noqa: BLE001
-        result["auth"] = f"error: {sanitize_text(exc)}"
+    for login_path in ("/accounts/login/", "/login/"):
+        try:
+            session = requests.Session()
+            login_page = session.get(root + login_path, timeout=20)
+            if login_page.status_code != 200:
+                continue
+            token = re.search(
+                r'name="csrfmiddlewaretoken"\s+value="([^"]+)"', login_page.text
+            )
+            data = {"username": username, "password": password, "next": "/"}
+            if token:
+                data["csrfmiddlewaretoken"] = token.group(1)
+            session.post(
+                root + login_path,
+                data=data,
+                headers={"Referer": root + login_path},
+                timeout=20,
+            )
+            resp = session.get(target, timeout=20, stream=True)
+            resp.close()
+            result["auth"] = describe(resp)
+            result["login_endpoint"] = login_path
+            if resp.status_code == 200:
+                break
+        except Exception as exc:  # noqa: BLE001
+            result["auth"] = f"error: {sanitize_text(exc)}"
     return result
 
 
@@ -253,8 +279,10 @@ def render_report(facts: dict) -> str:
         f"| `TestExecution.add_attachment` present | {yn(facts['add_attachment_ok'])} |",
         f"| `TestExecution.list_attachments` present | {yn(facts['exec_list_attachments_ok'])} |",
         f"| `TestCase.list_attachments` present | {yn(facts['case_list_attachments_ok'])} |",
+        f"| Attachment URL host differs from server host | {yn(facts['download'].get('host_rewritten'))} |",
         f"| Attachment readable without login | {facts['download'].get('unauth') or 'not tested'} |",
-        f"| Attachment readable with cookie login | {facts['download'].get('auth') or 'not tested'} |",
+        f"| Attachment readable with Django session | {facts['download'].get('auth') or 'not tested'} |",
+        f"| Login endpoint | {facts['download'].get('login_endpoint') or 'not found'} |",
         "",
         "## Statuses",
         "",
@@ -333,9 +361,10 @@ def render_report(facts: dict) -> str:
             )
         else:
             lines.append("Mode: undecided — neither attachment path worked, see Errors.")
-    elif facts["version_ok_15_3"] and facts["add_attachment_ok"] is None:
+    elif facts["add_attachment_ok"]:
         lines.append(
-            "Expected mode: `execution` (server >= 15.3). Confirm with `--write-test`."
+            "Expected mode: `execution` — method exists; permission is unconfirmed "
+            "until `--write-test` runs."
         )
     elif facts["version_ok_15_3"] is False:
         lines.append(
@@ -385,11 +414,24 @@ def main(argv: list[str] | None = None) -> int:
     missing = [name for name in REQUIRED_STATUSES if name not in names]
     print(f"Statuses: {', '.join(sorted(names)) or 'none'} (missing: {missing or 'none'})")
 
+    methods = set(
+        attempt(errors, "system.listMethods", lambda: rpc.system.listMethods()) or []
+    )
+    capabilities = {
+        "add_attachment": "TestExecution.add_attachment" in methods,
+        "exec_list_attachments": "TestExecution.list_attachments" in methods,
+        "case_list_attachments": "TestCase.list_attachments" in methods,
+    }
+    print(
+        "Capabilities: "
+        + ", ".join(f"{name}={ok}" for name, ok in capabilities.items())
+    )
+
     execution_filter, executions, filter_failures = fetch_executions(rpc, run_id)
     errors += [f"TestExecution.filter {item}" for item in filter_failures]
     print(f"Execution rows for run {run_id}: {len(executions)}")
 
-    run_row = attempt(errors, "TestRun.get", lambda: rpc.TestRun.get(run_id))
+    run_row = attempt(errors, "TestRun.filter", lambda: fetch_by_pk(rpc, "TestRun", run_id))
     run_fields = sorted(run_row) if isinstance(run_row, dict) else []
 
     case_row, case_id, steps_field = {}, None, "unknown"
@@ -402,7 +444,9 @@ def main(argv: list[str] | None = None) -> int:
     if executions:
         case_id = case_id_of(executions[0])
     if case_id is not None:
-        case_row = attempt(errors, "TestCase.get", lambda: rpc.TestCase.get(case_id)) or {}
+        case_row = attempt(
+            errors, "TestCase.filter", lambda: fetch_by_pk(rpc, "TestCase", case_id)
+        ) or {}
         for field in ("text", "notes"):
             if field in case_row:
                 steps_field = field
@@ -440,7 +484,7 @@ def main(argv: list[str] | None = None) -> int:
     ) is not None if executions else None
 
     write_result = None
-    add_attachment_ok: bool | None = None
+    add_attachment_ok: bool | None = capabilities["add_attachment"] or None
     if args.write_test and executions:
         print(
             f"\nAbout to add one comment and one 1x1 PNG to execution {executions[0]['id']}."
@@ -454,8 +498,8 @@ def main(argv: list[str] | None = None) -> int:
         "timestamp": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"),
         "version": version,
         "version_ok_15_3": version_at_least(version, (15, 3)),
-        "add_attachment_ok": add_attachment_ok if write_result else None,
-        "exec_list_attachments_ok": exec_list_ok,
+        "add_attachment_ok": add_attachment_ok,
+        "exec_list_attachments_ok": capabilities["exec_list_attachments"] or exec_list_ok,
         "case_list_attachments_ok": case_list_ok,
         "download": download,
         "statuses": statuses,

@@ -56,15 +56,46 @@ Facts that matter:
 
 | Fact | Value |
 |---|---|
-| Kiwi TCMS version | `<probe>` |
-| `TestExecution.add_attachment` available | `<probe>` |
-| Attachment URL needs login | `<probe>` |
-| Reference images stored as | attachments / Markdown `<img>` / both — `<probe>` |
-| Test case steps stored as | `text` (HTML/plain) / structured — `<probe>` |
-| Status names present | `<probe>` |
-| TestExecution.filter payload | `<probe>` |
-| TestExecutionStatus.filter payload | `<probe>` |
-| Attachment size limit | `<probe>` |
+| Kiwi TCMS version | 17.2 |
+| `TestExecution.add_attachment` available | yes (method listed; permission checked by `--write-test`) |
+| `TestExecution.list_attachments` available | yes (returns `[]` when none) |
+| Attachment URL needs login | yes — nginx returns 403 without a Django session |
+| Attachment URL host | internal (`web:8443`), must be rewritten to the entered host |
+| Web login endpoint | `/accounts/login/`, form field `username` (not `login`) |
+| Reference images stored as | TestCase attachments; no `<img>` in `text`/`notes` |
+| Test case steps stored as | `TestCase.text` (plain text/HTML string, 6k+ chars on the probe case) |
+| Status names present | BLOCKED, ERROR, FAILED, IDLE, PASSED, PAUSED, RUNNING, WAIVED |
+| `TestExecution.filter` payload | `{"run": <id>}` works; rows include `case__summary`, `status__name` |
+| `TestExecutionStatus.filter` payload | `{}` works |
+| Attachment size limit | not probed (Kiwi default is the deployment's call) |
+
+## Version 17 removals (this server)
+
+`TestCase.get` and `TestRun.get` **do not exist**. Use
+`<Namespace>.filter({"pk": <id>})` and take the first row. `TestCase.get_text`
+is also gone — the steps are the `text` field on the filtered case row. Gate
+anything version-sensitive on `system.listMethods()` instead of the version
+string.
+
+## Attachment download (verified path)
+
+```python
+parts = urlsplit(attachment["url"])                 # https://web:8443/uploads/...
+target = urlunsplit((root.scheme, root.netloc, parts.path, parts.query, ""))
+session = requests.Session()
+page = session.get(root + "/accounts/login/")        # csrftoken cookie + form token
+session.post(root + "/accounts/login/", data={
+    "username": user, "password": password,
+    "csrfmiddlewaretoken": token, "next": "/",
+})
+image = session.get(target).content                  # 200 image/jpeg
+```
+
+- Unauthenticated download is a plain **nginx 403**, not a login redirect; do not
+  retry it per image.
+- Keep one logged-in `requests.Session` per Streamlit session, reuse it for all
+  images, and clear it on disconnect. Never log cookies or the rewritten URL.
+- Rewrite only scheme+host+port, never the path.
 
 ## Attachment mode decision
 
@@ -93,8 +124,11 @@ else:
 
 ## Anti-patterns (these have bitten before)
 
-- Hardcoding status IDs `1/2/3` — resolve names at runtime.
+- Calling `TestCase.get` / `TestRun.get` — removed in Kiwi 17; use `filter({"pk": id})`.
+- Hardcoding status IDs `1/2/3` — resolve names at runtime (`status__name` is already on execution rows).
 - Assuming `filter()` takes keyword args instead of a dict payload.
+- Downloading an attachment URL as-is: it points at an internal host and 403s.
+- Logging into `/login/` (404); the form is at `/accounts/login/` with field `username`.
 - Saving a workbook loaded with `data_only=True` — it rebuilds values and
   destroys anchors/validations. We never save on import.
 - Using `img.ref` bytes from a *loaded* workbook; use `img._data()` and sniff the

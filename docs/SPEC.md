@@ -147,7 +147,7 @@ editable = **E, F, G**. Column D is ours and read-only.
 | E12 | Same workbook synced twice | duplicates are possible by design; the UI warns before a second sync |
 | E13 | Kiwi < 15.3 (no execution attachments) | attach to parent TestCase as `Run{run}_Exec{exec}_evidence{n}.{ext}`; report the mode |
 | E14 | Evidence image > 5 MB | flagged, still allowed; QA decides |
-| E15 | Attachment download URL rejects the session | probe decides the fallback (authenticated GET vs. link-only reference); never silently drop a reference image |
+| E15 | Reference image download fails (403/timeout) | log in once via `/accounts/login/` and retry with the session; if it still fails, export the row without an image and warn — never silently drop a reference image |
 
 ## 7. Safety invariants (must always hold)
 

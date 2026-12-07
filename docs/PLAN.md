@@ -115,18 +115,24 @@ is the single most likely mapping bug; it is asserted in a test.
 
 `services/kiwi_client.fetch_run(tcms, run_id) -> list[ExportRow]`
 
-1. `run = exec.TestRun.get(run_id)`; `executions = exec.TestExecution.filter({...})`
-   — exact filter payload **UNKNOWN**, confirmed by probe.
-2. Build `{status_id: name}` from `exec.TestExecutionStatus.filter({})`; the
-   filter signature is **UNKNOWN** (probe).
+Verified on the company server (Kiwi 17.2): `TestCase.get`/`TestRun.get` do not
+exist, so everything is read with `filter({"pk": ...})` / `filter({...})`.
+
+1. `run = exec.TestRun.filter({"pk": run_id})[0]`;
+   `executions = exec.TestExecution.filter({"run": run_id})`.
+2. Current status comes from the execution row's `status__name`; the id is
+   `status`. `TestExecutionStatus.filter({})` is only needed for the reverse
+   name → id lookup at sync time.
 3. Per execution (dedupe by `case_id`):
-   - `case = exec.TestCase.get(case_id)`.
-   - summary = `case["summary"]`; steps text = `case["text"]` HTML-stripped
-     (`<br>`, `</p>`, `</div>` → newline, tags removed, entities unescaped).
+   - `case = exec.TestCase.filter({"pk": case_id})[0]`.
+   - summary = `case["summary"]` (also present as `case__summary`);
+     steps text = `case["text"]` HTML-stripped (`<br>`, `</p>`, `</div>` →
+     newline, tags removed, entities unescaped). `notes` is not the steps.
    - reference image: `exec.TestCase.list_attachments(case_id)`, keep entries
-     whose URL ends in an image extension, download **one** via authenticated
-     HTTP GET (`requests`), verify with Pillow, downscale, re-encode PNG.
-     Attachment-vs-Markdown-**UNKNOWN** (probe U6).
+     whose URL ends in an image extension, download **one** (see §7 download
+     recipe: rewrite host, authenticated session), verify with Pillow,
+     downscale, re-encode PNG. Probe confirmed images are **attachments only**,
+     not embedded in `text`/`notes`.
 4. `services/excel_engine.build_workbook(rows) -> bytes` applies §4 and returns
    the saved `BytesIO`. Failures on one case (e.g. image download) do not abort
    the export; record a per-row warning surfaced in the UI.
@@ -165,20 +171,32 @@ is the single most likely mapping bug; it is asserted in a test.
 
 ## 7. Kiwi integration
 
-Verified against current docs; the probe confirms the company server.
+Verified by the probe against the company server (Kiwi 17.2). The probe report is
+`.opencode/skills/kiwi-tcms-rpc/references/rpc_payloads.md`.
 
 | Operation | RPC | Notes |
 |---|---|---|
-| auth | `TCMS(url, username, password).exec` | per-session, no storage |
-| run | `TestRun.get(run_id)` | |
-| rows | `TestExecution.filter(...)` | filter payload probe |
-| statuses | `TestExecutionStatus.filter(...)` | resolve names → IDs at runtime |
-| case | `TestCase.get(case_id)` | summary, text |
-| case images | `TestCase.list_attachments(case_id)` | returns `{pk,url,owner_pk,owner_username,date}`; download is an HTTP GET |
+| auth | `TCMS(url + "/xml-rpc/", user, password).exec` | per-session, no storage; the URL must end in `/xml-rpc/` |
+| run | `TestRun.filter({"pk": run_id})[0]` | `TestRun.get` removed in v17 |
+| rows | `TestExecution.filter({"run": run_id})` | rows already carry `case__summary`, `status__name` |
+| statuses | `TestExecutionStatus.filter({})` | resolve names → IDs at runtime |
+| case | `TestCase.filter({"pk": case_id})[0]` | steps are `text`; `get_text` removed in v17 |
+| case images | `TestCase.list_attachments(case_id)` | `{pk,url,owner_pk,owner_username,date}`; URL host is internal |
+| image bytes | HTTP GET with Django session | nginx 403 without it; see recipe below |
 | set status | `TestExecution.update(exec_id, {"status": status_id})` | server sets `tested_by`/`build` from the session user |
 | comment | `TestExecution.add_comment(exec_id, text)` | prefix `[Client Validator] ` |
-| evidence (modern) | `TestExecution.add_attachment(exec_id, filename, b64)` | server ≥ 15.3 |
+| evidence (modern) | `TestExecution.add_attachment(exec_id, filename, b64)` | method present on 17.2; permission proven by `--write-test` |
 | evidence (fallback) | `TestCase.add_attachment(case_id, filename, b64)` | name `Run{run}_Exec{exec}_evidence{n}.{ext}` |
+
+Image download recipe (one `requests.Session` per Streamlit session, lazily
+created by `kiwi_client`):
+
+1. Rewrite the attachment URL's scheme/host/port to the entered server's, keep
+   the path.
+2. If the session has no `sessionid` cookie: GET `/accounts/login/`, read the
+   `csrfmiddlewaretoken`, POST `username`/`password`/token, keep cookies.
+3. GET each image through that session; 403 after login is a real error.
+4. Never log the session cookies or the rewritten URL.
 
 Sync order per row: status → comment → attachments. Continue on error; results
 collected as `SyncResult` (SPEC AC5.3). Attachment mode is detected once per
@@ -223,19 +241,25 @@ Filenames are generated, never derived from client text:
 
 Fixtures are built in code (`BytesIO`), never stored as `.xlsx` in the repo.
 
-## 10. Open questions the probe must answer
+## 10. Probe results and remaining unknowns
 
-| # | Unknown | If negative |
+Resolved on the company server (Kiwi 17.2). Detail:
+`.opencode/skills/kiwi-tcms-rpc/references/rpc_payloads.md`.
+
+| # | Question | Result |
 |---|---|---|
-| U1 | exact server version | pick attachment mode by version and capability test |
-| U2 | `TestExecution.add_attachment` exists and tester may use it | fallback to `TestCase.add_attachment`, report mode |
-| U3 | `TestExecution.list_attachments` availability (docs say 15.3; kickoff said 16.1) | only needed for verifying syncs; never block export |
-| U4 | attachment URL requires a session or is public | authenticated `requests.Session` GET, else keep link only + flag |
-| U5 | how steps are stored in `TestCase` (`text` HTML vs. plain vs. structured) | strip HTML, keep raw text as fallback |
-| U6 | reference images are attachments vs. Markdown `<img>` in text vs. both | support attachments first, then parse `<img src>` and download |
-| U7 | all three status names exist with exact spelling | map case-insensitively; surface missing ones in the UI |
-| U8 | `TestExecutionStatus.filter` / `TestExecution.filter` call shapes | use `TCMS.exec` dict payload; adjust in `kiwi_client` only |
-| U9 | photo/attachment size limit on the server | cap evidence at 5 MB with a flag |
+| U1 | exact server version | **17.2** |
+| U2 | `TestExecution.add_attachment` exists | **yes**; write permission still needs one `--write-test` run |
+| U3 | `TestExecution.list_attachments` | **present** (returns `[]` when none) |
+| U4 | attachment URL needs a session | **yes**: nginx 403 anonymous, 200 with Django session; host must be rewritten |
+| U5 | how steps are stored | `TestCase.text` string (6k chars), `get_text` removed |
+| U6 | reference images | attachments only; no `<img>` in text/notes |
+| U7 | status names | all of PASSED/FAILED/BLOCKED present (plus ERROR/IDLE/PAUSED/RUNNING/WAIVED) |
+| U8 | filter shapes | `{"run": id}`, `{"pk": id}`, `{}` all work; `.get` methods removed |
+| U9 | attachment size limit | not probed; keep the 5 MB flag |
+
+Left to verify: `TestExecution.update` / `add_comment` / `add_attachment`
+permissions (one `--write-test` run), and the Excel round trip in real Excel.
 
 ## 11. Deliberate v1 scope cuts
 
