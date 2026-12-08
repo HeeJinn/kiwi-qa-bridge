@@ -1,4 +1,5 @@
 from scripts.probe_kiwi import (
+    add_and_count,
     normalize_url,
     public_url,
     sanitize_text,
@@ -66,3 +67,37 @@ def test_version_at_least():
     assert version_at_least("16.0", (15, 3)) is True
     assert version_at_least(None, (15, 3)) is None
     assert version_at_least("unknown", (15, 3)) is None
+
+
+class FakeAttachments:
+    """Kiwi's add_attachment returns None on success — the list count is the proof."""
+
+    def __init__(self, fail: bool = False):
+        self.rows: list[str] = []
+        self.fail = fail
+
+    def list_attachments(self, target_id: int):
+        return list(self.rows)
+
+    def add_attachment(self, target_id: int, filename: str, payload: str):
+        if self.fail:
+            raise RuntimeError("Method not found")
+        self.rows.append(filename)
+        return None
+
+
+class FakeExecApi:
+    def __init__(self, fail: bool = False):
+        self.TestExecution = FakeAttachments(fail)
+
+
+def test_add_and_count_proves_success_by_listing():
+    errors: list[str] = []
+    assert add_and_count(FakeExecApi(), errors, "TestExecution", 1, "a.png", "x") is True
+    assert errors == []
+
+
+def test_add_and_count_records_the_failure():
+    errors: list[str] = []
+    assert add_and_count(FakeExecApi(fail=True), errors, "TestExecution", 1, "a.png", "x") is False
+    assert errors[0].startswith("TestExecution.add_attachment:")

@@ -219,38 +219,48 @@ def download_probe(url: str, root: str, username: str, password: str) -> dict:
     return result
 
 
-def write_test(rpc, exec_id: int, case_id: int | None, errors: list[str]) -> dict:
-    out: dict = {}
-    comment = attempt(
-        errors,
-        "TestExecution.add_comment",
-        lambda: rpc.TestExecution.add_comment(exec_id, "[probe] connectivity check"),
-    )
-    out["comment_ok"] = comment is not None
-    out["comment_keys"] = sorted(comment) if isinstance(comment, dict) else None
+def attempt_ok(errors: list[str], label: str, fn) -> bool:
+    """Some Kiwi write methods return None on success, so success = no exception."""
+    try:
+        fn()
+        return True
+    except Exception as exc:
+        errors.append(f"{label}: {type(exc).__name__}: {sanitize_text(exc)}")
+        return False
 
-    attachment = attempt(
-        errors,
-        "TestExecution.add_attachment",
-        lambda: rpc.TestExecution.add_attachment(
-            exec_id, "probe_1x1.png", base64.b64encode(ONE_PX_PNG).decode()
-        ),
-    )
-    out["execution_attachment_ok"] = attachment is not None
-    out["execution_attachment_keys"] = (
-        sorted(attachment) if isinstance(attachment, dict) else None
-    )
 
-    if attachment is None and case_id is not None:
-        fallback = attempt(
-            errors,
-            "TestCase.add_attachment",
-            lambda: rpc.TestCase.add_attachment(
-                case_id, f"Run_probe_Exec{exec_id}_evidence1.png",
-                base64.b64encode(ONE_PX_PNG).decode(),
-            ),
+def add_and_count(
+    rpc, errors: list[str], namespace: str, target_id: int, filename: str, payload: str
+) -> bool:
+    """`add_attachment` returns None even when it works, so prove it by listing."""
+    api = getattr(rpc, namespace)
+    try:
+        before = len(api.list_attachments(target_id) or [])
+        api.add_attachment(target_id, filename, payload)
+        return len(api.list_attachments(target_id) or []) > before
+    except Exception as exc:
+        errors.append(
+            f"{namespace}.add_attachment: {type(exc).__name__}: {sanitize_text(exc)}"
         )
-        out["case_fallback_ok"] = fallback is not None
+        return False
+
+
+def write_test(rpc, exec_id: int, case_id: int | None, errors: list[str]) -> dict:
+    payload = base64.b64encode(ONE_PX_PNG).decode()
+    out: dict = {
+        "comment_ok": attempt_ok(
+            errors,
+            "TestExecution.add_comment",
+            lambda: rpc.TestExecution.add_comment(exec_id, "[probe] connectivity check"),
+        )
+    }
+    out["execution_attachment_ok"] = add_and_count(
+        rpc, errors, "TestExecution", exec_id, "probe_1x1.png", payload
+    )
+    if not out["execution_attachment_ok"] and case_id is not None:
+        out["case_fallback_ok"] = add_and_count(
+            rpc, errors, "TestCase", case_id, f"Run_probe_Exec{exec_id}_evidence1.png", payload
+        )
     out["update_skipped"] = "TestExecution.update not called: it rewrites tested_by"
     return out
 

@@ -18,8 +18,8 @@ Ran against the company server: Kiwi 17.2, execution attachments available,
 media needs a Django session and host rewrite. Report is committed at
 `.opencode/skills/kiwi-tcms-rpc/references/rpc_payloads.md`.
 
-Remaining: one `--write-test` run to prove `update`/`add_comment`/`add_attachment`
-permissions before T6.
+`--write-test` proved `add_comment` and `add_attachment`; a real 3-row sync then
+proved `TestExecution.update`, comments and evidence uploads end to end.
 
 Goal: replace every **UNKNOWN** in `docs/PLAN.md §10` with a verified fact.
 
@@ -84,15 +84,17 @@ Non-goals: no sync button wiring yet; no upload write to Kiwi (asserted).
 Verification: manual walk-through with a real run; AC1.x, AC2.x, AC4.x pass;
 `ruff check .` clean.
 
-## T6 ⏳ Batch sync
+## T6 ✔ Batch sync
 
 Goal: approve → sync per `PLAN §7`, per-row report, attachment fallback.
 
 Files: `services/kiwi_client.py`, `app.py`, `tests/test_kiwi_client.py`.
 Non-goals: no retries/rollback, no duplicate detection, no scheduling.
 Verification: fake-exec tests for order, fallback, continue-on-error,
-nothing-to-sync, and the `[Client Validator]` prefix; manual sync of one small
-run with QA-created throwaway data.
+nothing-to-sync, and the `[Client Validator]` prefix. Verified live on run 4:
+3 rows synced (PASSED/FAILED/BLOCKED, each with a comment, 2 with an evidence
+image); a follow-up RPC check showed the new statuses, `tested_by`, and the
+attachments in Kiwi.
 
 ## T7 ✔ Docker packaging
 

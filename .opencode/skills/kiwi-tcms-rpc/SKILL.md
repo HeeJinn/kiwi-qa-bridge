@@ -48,6 +48,14 @@ Facts that matter:
   auditable. Kiwi URLs in comments are rendered as Markdown — never paste
   client text as a filename or URL.
 - `add_attachment` content is **base64 of raw bytes**, not a data URL.
+- `add_attachment` (execution and case) returns **`None` even when it works**.
+  Prove success by listing attachments before/after or by not raising — never
+  `result is not None`.
+- `add_comment` returns the created comment dict; `update` returns nothing useful.
+- `Attachment.remove_attachment` exists but this account gets
+  "Authentication failed" — probe users cannot clean up their own artifacts.
+- `TestExecution.list_comments` does not exist; comments are only visible in the
+  web UI (or via `django_comments` if it were exposed).
 - `TestCase.list_attachments` returns dicts shaped like
   `{pk, url, owner_pk, owner_username, date}`. There is no content in the RPC
   response: **downloads are HTTP GETs**, so the client needs `requests`.
@@ -57,7 +65,8 @@ Facts that matter:
 | Fact | Value |
 |---|---|
 | Kiwi TCMS version | 17.2 |
-| `TestExecution.add_attachment` available | yes (method listed; permission checked by `--write-test`) |
+| `TestExecution.add_attachment` available | yes — verified by `--write-test`: call succeeds, list count grows |
+| `TestExecution.add_attachment` return value | **`None` on success** — never use it as a success signal |
 | `TestExecution.list_attachments` available | yes (returns `[]` when none) |
 | Attachment URL needs login | yes — nginx returns 403 without a Django session |
 | Attachment URL host | internal (`web:8443`), must be rewritten to the entered host |

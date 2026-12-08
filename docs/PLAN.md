@@ -249,7 +249,7 @@ Resolved on the company server (Kiwi 17.2). Detail:
 | # | Question | Result |
 |---|---|---|
 | U1 | exact server version | **17.2** |
-| U2 | `TestExecution.add_attachment` exists | **yes**; write permission still needs one `--write-test` run |
+| U2 | `TestExecution.add_attachment` exists | **yes**; write permission proven by `--write-test` (returns `None` on success — verify by listing) |
 | U3 | `TestExecution.list_attachments` | **present** (returns `[]` when none) |
 | U4 | attachment URL needs a session | **yes**: nginx 403 anonymous, 200 with Django session; host must be rewritten |
 | U5 | how steps are stored | `TestCase.text` string (6k chars), `get_text` removed |
@@ -258,8 +258,12 @@ Resolved on the company server (Kiwi 17.2). Detail:
 | U8 | filter shapes | `{"run": id}`, `{"pk": id}`, `{}` all work; `.get` methods removed |
 | U9 | attachment size limit | not probed; keep the 5 MB flag |
 
-Left to verify: `TestExecution.update` / `add_comment` / `add_attachment`
-permissions (one `--write-test` run), and the Excel round trip in real Excel.
+Left to verify: the Excel round trip in real Excel. `--write-test` proved
+`add_comment` and `add_attachment` (execution mode; the call returns `None` on
+success, so success is proven by listing attachments). A real 3-row sync then
+proved `TestExecution.update` (status + `tested_by`), comments, and execution
+attachments. This user cannot delete attachments (`Attachment.remove_attachment`
+→ authentication failed), so probe artifacts stay in the run.
 
 ## 11. Deliberate v1 scope cuts
 
