@@ -96,7 +96,7 @@ def normalize_url(raw: str) -> tuple[str, str]:
 def attempt(errors: list[str], label: str, fn):
     try:
         return fn()
-    except Exception as exc:  # noqa: BLE001 - every RPC failure is reportable
+    except Exception as exc:  # every RPC failure is reportable
         errors.append(f"{label}: {type(exc).__name__}: {sanitize_text(exc)}")
         return None
 
@@ -118,7 +118,7 @@ def fetch_statuses(rpc, errors: list[str]) -> tuple[list[dict], str]:
     for namespace in ("TestExecutionStatus", "TestCaseRunStatus"):
         try:
             rows = getattr(rpc, namespace).filter({})
-        except Exception:  # noqa: BLE001, S112 - try the legacy namespace next
+        except Exception:  # noqa: S112 - try the legacy namespace next
             continue
         if rows:
             return rows, namespace
@@ -132,7 +132,7 @@ def fetch_executions(rpc, run_id: int) -> tuple[dict | None, list[dict], list[st
     for payload in ({"run": run_id}, {"run__pk": run_id}):
         try:
             rows = rpc.TestExecution.filter(payload)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             failures.append(f"{payload}: {sanitize_text(exc)}")
             continue
         if rows:
@@ -187,7 +187,7 @@ def download_probe(url: str, root: str, username: str, password: str) -> dict:
         result["unauth"] = describe(resp)
         if resp.status_code == 200 and resp.headers.get("content-type", "").startswith("image/"):
             return result
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         result["unauth"] = f"error: {sanitize_text(exc)}"
 
     for login_path in ("/accounts/login/", "/login/"):
@@ -214,7 +214,7 @@ def download_probe(url: str, root: str, username: str, password: str) -> dict:
             result["login_endpoint"] = login_path
             if resp.status_code == 200:
                 break
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             result["auth"] = f"error: {sanitize_text(exc)}"
     return result
 

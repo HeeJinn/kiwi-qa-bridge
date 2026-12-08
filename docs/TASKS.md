@@ -45,7 +45,7 @@ Verification: script runs against the real server; report contains no
 credentials, IPs, hostnames, attachment URLs, usernames, or client data; the
 skill file has no remaining placeholders for U1–U9.
 
-## T2 ☐ `services/schema.py` + export engine
+## T2 ✔ `services/schema.py` + export engine
 
 Goal: `build_workbook(rows) -> bytes` matching `PLAN §4` exactly.
 
@@ -55,7 +55,7 @@ Verification: `pytest` — headers match, E/F/G unlocked, A/B hidden, dropdown
 present, reference image anchored in D, saved bytes reopen without warnings.
 Manual: open the file in Excel once, confirm dropdown and protection.
 
-## T3 ☐ Import engine
+## T3 ✔ Import engine
 
 Goal: `parse_workbook(data, valid_ids) -> ParseResult` per `PLAN §6`.
 
@@ -64,7 +64,7 @@ Non-goals: no syncing, no reassignment persistence (the UI holds edits).
 Verification: tests from `PLAN §9` covering round trip, column-G-only extraction,
 orphans, overlap, wrong header, FAILED-without-notes, and "parse does no writes".
 
-## T4 ☐ Kiwi fetch (export data)
+## T4 ✔ Kiwi fetch (export data)
 
 Goal: `fetch_run(tcms, run_id) -> list[ExportRow]` per `PLAN §5`.
 
@@ -74,7 +74,7 @@ Verification: tests with a fake exec produce rows in execution-id order, strip
 HTML, tolerate a missing reference image, and surface a per-row warning instead
 of raising.
 
-## T5 ☐ Streamlit app shell + Staging UI
+## T5 ✔ Streamlit app shell + Staging UI
 
 Goal: sidebar login, export/download, upload, `st.data_editor` diff table,
 flag + orphan display, evidence reassignment, `st.dialog` side-by-side preview.
@@ -84,7 +84,7 @@ Non-goals: no sync button wiring yet; no upload write to Kiwi (asserted).
 Verification: manual walk-through with a real run; AC1.x, AC2.x, AC4.x pass;
 `ruff check .` clean.
 
-## T6 ☐ Batch sync
+## T6 ⏳ Batch sync
 
 Goal: approve → sync per `PLAN §7`, per-row report, attachment fallback.
 
@@ -94,7 +94,7 @@ Verification: fake-exec tests for order, fallback, continue-on-error,
 nothing-to-sync, and the `[Client Validator]` prefix; manual sync of one small
 run with QA-created throwaway data.
 
-## T7 ☐ Docker packaging
+## T7 ✔ Docker packaging
 
 Goal: `Dockerfile` + `compose.yaml` per `PLAN §8`.
 

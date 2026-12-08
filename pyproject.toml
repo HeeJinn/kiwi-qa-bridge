@@ -4,8 +4,13 @@ line-length = 100
 exclude = [".agents", ".venv", "build"]
 
 [tool.ruff.lint]
-# Docker on Windows marks every copied file executable; the bit is meaningless here.
-ignore = ["EXE002"]
+select = ["E", "F", "W", "I", "UP", "S", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101"]  # pytest asserts are the point
+"services/schema.py" = ["S105"]  # workbook protection password is not a secret
+"scripts/probe_kiwi.py" = ["E501"]  # markdown table rows are long by nature
+
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
