@@ -103,7 +103,8 @@ Goal: `Dockerfile` + `compose.yaml` per `PLAN §8`.
 Files: `Dockerfile`, `compose.yaml`.
 Non-goals: no reverse proxy, no TLS, no Compose overrides for prod secrets.
 Verification: `docker compose up --build` reaches healthy; `docker compose run
---rm app pytest` and `ruff check .` pass; image contains no docs/tests data.
+--rm app pytest` and `ruff check .` pass; the image carries `app.py`, `services/`
+and `tests/` (tests must run in-container) but no docs or sample data.
 
 ## T8 ☐ Hardening and handover
 

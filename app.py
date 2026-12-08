@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
 
 import pandas as pd
@@ -171,6 +172,7 @@ with export_tab:
                 )
 
             if st.button("Build workbook"):
+                built = False
                 with st.spinner("Fetching cases and reference images…"):
                     try:
                         rows, warnings = kiwi.export_rows(int(state("run_id")))
@@ -180,10 +182,13 @@ with export_tab:
                             f"Run{state('run_id')}_{slug(run.get('summary', ''))}_export.xlsx"
                         )
                         st.session_state["export_warnings"] = warnings
+                        built = True
                     except KiwiError as exc:
                         st.error(str(exc))
                     except Exception as exc:
                         st.error(f"Could not build the workbook: {exc}")
+                if built:
+                    st.rerun()
 
             if state("export_bytes"):
                 st.download_button(
@@ -431,6 +436,8 @@ with sync_tab:
                 position / len(plan_rows), text=f"Synced {position}/{len(plan_rows)}"
             )
         progress.empty()
+        with contextlib.suppress(KiwiError):  # the report still shows what was written
+            st.session_state["executions"] = kiwi.executions(int(state("run_id")))
         st.session_state["report"] = results
         st.session_state["synced"] = state("synced") | {
             result.execution_id for result in results if not result.error

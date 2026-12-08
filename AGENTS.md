@@ -30,6 +30,23 @@ pass secrets on the command line.
 Everything runs in the `python:3.12-slim` image so local Python versions don't
 matter. No Kiwi credentials are baked into the image.
 
+## One client round
+
+1. Sidebar: Kiwi URL + your own account; **Connect** shows the server version.
+2. **Export** tab: run id → **Load run** → **Build workbook** → **Download workbook**.
+3. Send the `.xlsx` to the client. They may edit only **E** (Status dropdown),
+   **F** (Notes) and paste screenshots into **G** (Evidence), one image per row.
+4. **QA staging** tab: upload the returned file, read the flags, open the
+   reference-vs-evidence dialog, and move any image the parser could not place
+   next to a row.
+5. Untick **Include** for rows you do not want written, check the **From/To** plan
+   on the **Sync** tab, then click **Sync approved rows**. Nothing is written
+   before that click.
+
+Re-syncing an already synced row duplicates its comment and attachment; Kiwi
+does not let this account delete attachments. Reset a training run by hand in
+the web UI if demo data must go.
+
 ## Layout
 
 | Path | Contents |

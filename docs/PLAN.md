@@ -199,8 +199,11 @@ created by `kiwi_client`):
 4. Never log the session cookies or the rewritten URL.
 
 Sync order per row: status → comment → attachments. Continue on error; results
-collected as `SyncResult` (SPEC AC5.3). Attachment mode is detected once per
-session (first attempted upload decides) and reported.
+collected as `SyncResult` (SPEC AC5.3). Attachment mode comes from
+`system.listMethods()` at connect (`execution` when `TestExecution.add_attachment`
+is listed) and is reported; the case fallback only trips if the call itself says
+"Method not found". `add_attachment` returns `None` on success, so success is
+"did not raise" — never `result is not None`.
 
 Permissions the tester must have: `testruns.change_testexecution`,
 `django_comments.add_comment`, `attachments.add_attachment` (modern mode),
