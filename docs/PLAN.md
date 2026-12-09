@@ -81,51 +81,68 @@ session; everything else is recomputed.
 
 `services/schema.py` is the only place these numbers exist.
 
-| Col | Field | 1-based | 0-based anchor | Width | Row 2+ | Locked |
+| Col | Field | 1-based | 0-based anchor | Width | Row 5+ | Locked |
 |---|---|---|---|---|---|---|
 | A | Execution_ID | 1 | 0 | 12 | int on the block's first row | hidden, locked |
 | B | Case_ID | 2 | 1 | 12 | int on the block's first row | hidden, locked |
-| C | Test Case & Steps | 3 | 2 | 70 | one cell per step, wrap, top | locked |
-| D | Reference Image | 4 | 3 | 26 | `Open references (n)` link to the gallery | locked |
-| E | Status | 5 | 4 | 14 | merged down the block, dropdown | **editable** |
-| F | Client Notes / Issue | 6 | 5 | 45 | merged down the block, wrap, top | **editable** |
-| G | Evidence Screenshot | 7 | 6 | 26 | empty (client pastes), one row per step | **editable** |
+| C | Manual ID | 3 | 2 | 10 | `DSP-E02`, repeated on every step row | locked |
+| D | Kind | 4 | 3 | 16 | first row only | locked |
+| E | Test | 5 | 4 | 34 | first row only, bold | locked |
+| F | Automated twin | 6 | 5 | 34 | first row only | locked |
+| G | Before you start | 7 | 6 | 36 | first row only | locked |
+| H | Step | 8 | 7 | 6 | step number, every row | locked |
+| I | Who (desk) | 9 | 8 | 26 | every row | locked |
+| J | Username (sign-in e-mail) | 10 | 9 | 34 | every row | locked |
+| K | Do this | 11 | 10 | 62 | every row, wrap, top | locked |
+| L | Expected result | 12 | 11 | 52 | every row, wrap, top | locked |
+| M | Reference screenshot | 13 | 12 | 22 | filename, link to the gallery | locked |
+| N | Result | 14 | 13 | 13 | yellow, dropdown, per step | **editable** |
+| O | What happened (if not Pass) | 15 | 14 | 30 | yellow, per step | **editable** |
+| P | Your screenshot | 16 | 15 | 18 | yellow, client pastes, per step | **editable** |
 
 Constants:
 
-- Sheet `Test Run`, header in row 1 (height 30, bold, frozen at `A2`), data from
-  row 2. Each execution is a **block**: its first row carries A/B/D and the case
-  title, then one row per **step** — the whole step (heading, "Do this", expected
-  result, screenshot name) is the text of a single cell.
-- A step starts at a paragraph beginning `Step N`; following paragraphs belong to
-  it until the next one. Preamble paragraphs (before you start, automated twin,
-  recording the result) stay as their own rows.
-- Row height is estimated from the wrapped line count (15 pt per line at 66
-  chars, 20 pt minimum, capped at Excel's 409). Steps longer than ~27 lines are
-  clipped by Excel itself; the cell still holds the full text.
-- Blocks alternate a light grey fill (`F2F2F2`) and every block is outlined
-  with a medium grey border, so one case reads as one card.
-- E and F are merged down the block: one status and one note per case, not one
-  per step.
-- Headers exactly: `Execution_ID`, `Case_ID`, `Test Case & Steps`,
-  `Reference Image`, `Status`, `Client Notes / Issue`, `Evidence Screenshot`.
-- Status list: `PASSED`, `FAILED`, `BLOCKED` (blank allowed = no change).
+- Sheet `Test Run` is laid out like the client's own manual: row 1 title (14 pt
+  bold), row 2 the instruction blurb merged `A2:P2`, row 3 a spacer, row 4 the
+  navy header (`1F3864`, white bold 10, centered, thin rules), data from row 5.
+  Frozen at `F5` (keeps Manual ID / Kind / Test visible), zoom 90.
+- One execution = a block of **one row per step**. C–G carry the case context on
+  the block's first row; C repeats on every row so a printed block still has its
+  ID. Every cell C:P gets a thin rule; there is no banding (the sample has none).
+- A step starts at a paragraph beginning `Step N — who`. Inside it, the lines
+  `Do this`, `Expected result` and `Reference screenshot: <file>` fill K, L and M;
+  a `Sign-in:` line fills J and is removed from K; anything unlabelled stays in K,
+  so an arbitrary Kiwi case still exports.
+- Preamble: `Before you start:` → G, `Automated twin:` → F, the first other
+  paragraph → D, `Recording the result:` is dropped (the row-2 blurb already says
+  it).
+- Row heights: none are set on data rows; Excel auto-fits wrapped text and caps
+  at its 409 pt limit. A step longer than ~27 lines is clipped by Excel, but the
+  cell still holds the full text.
+- Headers exactly (A→P): `Execution_ID`, `Case_ID`, `Manual ID`, `Kind`, `Test`,
+  `Automated twin (UAT walk)`, `Before you start`, `Step`, `Who (desk)`,
+  `Username (sign-in e-mail)`, `Do this`, `Expected result`,
+  `Reference screenshot`, `Result`, `What happened (if not Pass)`,
+  `Your screenshot`.
+- Result dropdown: `Pass`, `Fail`, `Blocked`, `Not applicable`; column N gets
+  conditional formatting (green/red/amber/grey). On import they map to Kiwi
+  `PASSED`, `FAILED`, `BLOCKED`, `WAIVED`.
 - Protection: `ws.protection.sheet = True`, password `qa-export`
-  (deterrence only, see SPEC E11). Only E/F/G cells get
+  (deterrence only, see SPEC E11). Only N/O/P cells get
   `Protection(locked=False)`.
 - `TestCase.text` is HTML-escaped Markdown: unescape first, turn `<img>` into
-  `[screenshot: <file>]`, strip tags, then drop `**`, backticks, heading and
-  bullet markers. Skipped screenshot lines whose filename the step already names.
+  `[screenshot: <file>]`, strip tags, then drop `**`, italics, backticks, heading
+  and bullet markers.
 - References: every image attached to the case goes to a second sheet
   `References`, one per two rows, filename in column A, JPEG ≤ 900 px stored and
-  scaled to 400 px wide / 520 px tall (390 pt, under the row cap). Column D links
+  scaled to 400 px wide / 520 px tall (390 pt, under the row cap). Column M links
   to that block with an internal hyperlink. No network access is needed to read it.
-- Data validation on each block's `E{first}:E{last}` range:
-  `type="list"`, `formula1='"PASSED,FAILED,BLOCKED"'`, `allow_blank=True`,
-  `showErrorMessage=True`, plus an input prompt. Do **not** set
-  `showDropDown=True` — in OOXML that flag *hides* the dropdown.
+- Data validation on each block's `N{first}:N{last}` range:
+  `type="list"`, `formula1='"Pass,Fail,Blocked,Not applicable"'`,
+  `allow_blank=True`, `showErrorMessage=True`, plus an input prompt. Do **not**
+  set `showDropDown=True` — in OOXML that flag *hides* the dropdown.
 
-`openpyxl` image anchors are **0-based**: column G is `col == 6`. This off-by-one
+`openpyxl` image anchors are **0-based**: column P is `col == 15`. This off-by-one
 is the single most likely mapping bug; it is asserted in a test.
 
 ## 5. Export (Kiwi → xlsx)
@@ -163,28 +180,31 @@ exist, so everything is read with `filter({"pk": ...})` / `filter({...})`.
 
 1. `load_workbook(BytesIO(data), data_only=True)`. Never save a loaded workbook
    (it drops anchors/validations).
-2. Header check: `A1:G1` must equal the tuple in `schema`. Otherwise raise
-   `SchemaError` and load nothing (SPEC E1).
-3. Values: `A`/`B` as int when numeric (tolerate `"123"`), `C` as label only,
-   `E` upper-cased and validated against the list, `F` as text. Unknown enum
-   value → flag `invalid status`, treated as no change.
+2. Header check: row 4 (`schema.HEADER_ROW`), columns A:P must equal the tuple in
+   `schema`. Otherwise raise `SchemaError` and load nothing (SPEC E1).
+3. Values: `A`/`B` as int when numeric (tolerate `"123"`), `C` marks a data row,
+   `N` lower-cased and mapped through `RESULT_TO_STATUS`, `O` as text per step.
+   Unknown enum value → flag `invalid status`, treated as no change.
 4. Images: iterate `ws._images`, read `img.anchor._from.row/col` (both
    `OneCellAnchor` and `TwoCellAnchor` expose `_from`).
-   - `col == 3` (D): ours → ignore (SPEC E4).
-   - `col == 6` (G): evidence → `row = _from.row + 1`; find the block whose
+   - `col == 15` (P): evidence → `row = _from.row + 1`; find the block whose
      `first <= row <= last`; no block → orphan (E5/E6).
-   - any other column → orphan with row/col (E5).
+   - any other column → orphan with row/col (E5). The main sheet carries no
+     reference images (they live on `References`), so there is no ignore case.
    - bytes via `img._data()`; extension sniffed with Pillow (`img.format` on
      loaded workbook images is unreliable).
 5. Row-span overlap: `TwoCellAnchor` spans `_from.row.._to.row`; a
    `OneCellAnchor`/string anchor counts as its own row. An evidence image whose
    span touches more than one block flags `overlapping` on each (E7).
 6. Media sanity (E10): count `xl/media/*` via `zipfile`; if it exceeds the
-   number of images found on the sheet, add the one-time "paste with Ctrl+V"
+   number of images found on all sheets, add the one-time "paste with Ctrl+V"
    warning.
-7. Flags: `unknown execution` (E2), `FAILED without notes` (E3), `overlapping`,
-   `orphan image`, `invalid status`, `image > 5 MB` (E14).
-   Blocking flags = `unknown execution`, `overlapping`, `orphan image`.
+7. Per-case verdict: the worst step result wins — `FAILED` > `BLOCKED` >
+   `PASSED` > `WAIVED`; no result at all = no change. Notes are joined as
+   `Step N: <what happened>` so the Kiwi comment names the step.
+   Flags: `unknown execution` (E2), `FAILED without notes` (E3, a Fail row with
+   no note), `overlapping`, `invalid status`, `evidence > 5 MB` (E14).
+   Blocking flags = `unknown execution`, `overlapping`, `invalid status`.
 8. Return rows in sheet order, orphans, warnings. **No network calls.**
 
 ## 7. Kiwi integration

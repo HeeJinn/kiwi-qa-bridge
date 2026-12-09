@@ -14,7 +14,7 @@ company VPN.
 | Actor | Trust | Can do |
 |---|---|---|
 | QA operator | authenticated Kiwi user | export, review staging, edit notes/status, sync |
-| Client validator | untrusted file, no account | edit columns E/F/G of the workbook only |
+| Client validator | untrusted file, no account | edit columns N/O/P of the workbook only |
 | Kiwi TCMS | system of record | own all test data, statuses, attachments |
 
 All client-supplied content (statuses, notes, images) is treated as untrusted
@@ -50,19 +50,21 @@ its `TestCase` (summary/text) and reference image(s), then builds the workbook
 defined in `docs/PLAN.md §4`.
 
 - AC2.1 Workbook contains one block per execution, in stable `Execution_ID` order,
-  with the exact header row from the schema. A block starts with the row carrying
-  A/B, the case title and the D reference link, then one row per step, each step
-  (heading, actions, expected result, screenshot name) held in one cell; blocks
-  alternate a light fill and are outlined.
-- AC2.2 Columns A/B are hidden and locked; C and D are locked; sheet protection
-  is on; only E, F, G are editable.
-- AC2.3 Column E has a data-validation list `PASSED,FAILED,BLOCKED`; blank is
-  allowed and means "status unchanged".
+  with the exact header row from the schema in row 4 under a title/blurb banner.
+  A block starts with the row carrying A/B and the case context (Manual ID, Kind,
+  Test, Automated twin, Before you start), then **one row per step**: Step, Who,
+  Username, Do this, Expected result and Reference screenshot each in their own
+  column. Cells are ruled; there is no banding (matches the client's manual).
+- AC2.2 Columns A/B are hidden and locked; C–M are locked; sheet protection is on;
+  only N (Result), O (What happened) and P (Your screenshot) are editable.
+- AC2.3 Column N has a data-validation list `Pass,Fail,Blocked,Not applicable`;
+  blank means "status unchanged". The per-case status synced to Kiwi is the worst
+  step result (`FAILED` > `BLOCKED` > `PASSED` > `WAIVED`).
 - AC2.4 Every image attached to the case is shown at readable size on a
-  `References` sheet; column D links to that case's block. No reference image is
-  ever placed in column G or on the main sheet.
-- AC2.5 A case with no reference image still exports a normal block (D reads
-  "No reference image").
+  `References` sheet; column M links to that case's block. No reference image is
+  ever placed on the main sheet.
+- AC2.5 A case with no reference image still exports a normal block (M is blank or
+  carries the screenshot name from the case text).
 - AC2.6 Export works for runs with 0 rows (header only) and shows a warning.
 - AC2.7 Filename is deterministic:
   `Run{run_id}_{run_name_slug}_export.xlsx` (no personal data in the name).
@@ -73,7 +75,7 @@ defined in `docs/PLAN.md §4`.
 The client opens the workbook in Excel, chooses statuses, types notes, pastes
 screenshots with Ctrl+V into column G, and returns the file.
 
-- AC3.1 Sheet protection blocks edits outside E/F/G with a clear cell error.
+- AC3.1 Sheet protection blocks edits outside N/O/P with a clear cell error.
 - AC3.2 The workbook opens in Excel without a repair prompt (verified manually
   on the company Excel version at least once per schema change).
 - AC3.3 The workbook contains no client-visible Kiwi credentials, internal URLs
@@ -124,15 +126,16 @@ Full schema, protection and image rules: `docs/PLAN.md §4`. Summary:
 |---|---|---|
 | A | Execution_ID | hidden, locked |
 | B | Case_ID | hidden, locked |
-| C | Test Case & Steps | read-only |
-| D | Reference Image | read-only, anchored |
-| E | Status | editable dropdown |
-| F | Client Notes / Issue | editable |
-| G | Evidence Screenshot | editable, images anchored here |
+| C–M | Manual ID … Reference screenshot | read-only |
+| N | Result | editable dropdown (Pass/Fail/Blocked/Not applicable) |
+| O | What happened (if not Pass) | editable |
+| P | Your screenshot | editable, images anchored here |
 
 **Decision (review item):** the kickoff context said "only columns D, E, F
 editable" in prose but listed E/F/G in the table. This spec locks the table:
-editable = **E, F, G**. Column D is ours and read-only.
+editable = **N, O, P** after the rework to the client's manual layout. Everything
+the tool cannot sync back (Application/LOA no., Defect ID, Tested by, Date tested)
+is deliberately absent.
 
 ## 6. Edge cases
 
@@ -140,9 +143,9 @@ editable = **E, F, G**. Column D is ours and read-only.
 |---|---|---|
 | E1 | Wrong/renamed header row | reject file, no rows loaded |
 | E2 | `Execution_ID` unknown or not in the selected run | row flagged `unknown execution`, unchecked, not syncable |
-| E3 | Status `FAILED` with blank notes | flagged `FAILED without notes`, unchecked by default |
-| E4 | Image anchored in column D | ignored: it is our reference image |
-| E5 | Image anchored in C or F, or in the header row | orphan flag with its row/column, available for manual reassignment |
+| E3 | A step marked `Fail` with blank `What happened` | flagged `FAILED without notes`, unchecked by default |
+| E4 | Image anchored outside column P | orphan flag with its row/column, available for manual reassignment |
+| E5 | Image in the header row or on the `References` sheet | gallery images are expected and counted; a stray image on the main sheet is an orphan |
 | E6 | Image below the last data row | orphan flag, reassignable |
 | E7 | Evidence images overlapping the same row span | both flagged `overlapping`, reassignment required |
 | E8 | Several separate evidence images in one row | all attached to that execution |

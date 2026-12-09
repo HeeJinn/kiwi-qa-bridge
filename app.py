@@ -14,6 +14,101 @@ from services.kiwi_client import KiwiError, KiwiSession
 
 st.set_page_config(page_title="Kiwi ⇄ Excel QA bridge", page_icon="🧪", layout="wide")
 
+# System type + component styling: the Apple feel the theme tokens can't reach.
+st.markdown(
+    """
+    <style>
+    :root {
+      --ui-font: -apple-system, BlinkMacSystemFont, "SF Pro Text",
+                 "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --ink: #1d1d1f;
+      --muted: #6e6e73;
+      --line: #e5e5ea;
+      --field-line: #d2d2d7;
+      --accent: #0071e3;
+    }
+    html, body, .stApp { font-family: var(--ui-font); -webkit-font-smoothing: antialiased; }
+    .stApp p, .stApp button, .stApp input, .stApp textarea, .stApp label,
+    .stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp h5, .stApp h6,
+    .stApp li, .stApp td, .stApp th { font-family: var(--ui-font); }
+    .stApp h1, .stApp h2, .stApp h3 { letter-spacing: -0.022em; }
+
+    /* A centered, readable column with room for the wide data screens. */
+    [data-testid="stMainBlockContainer"] {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 2.75rem 2rem 4rem;
+    }
+
+    /* Sidebar as a quiet utility surface. */
+    [data-testid="stSidebar"] { border-right: 1px solid var(--line); }
+    [data-testid="stSidebar"] h1 { font-size: 1.2rem; margin-bottom: 0.15rem; }
+    [data-testid="stCaptionContainer"],
+    [data-testid="stCaptionContainer"] * { color: #5f5f66; }
+    [data-testid="stCaptionContainer"] { opacity: 1; }
+
+    /* Login form: drop Streamlit's box; the fields carry the card. */
+    [data-testid="stForm"] { border: none; padding: 0; background: transparent; }
+
+    /* Inputs */
+    [data-testid="stTextInputRootElement"] {
+      background: #fff;
+      border: 1px solid var(--field-line);
+      border-radius: 10px;
+      transition: border-color .15s ease, box-shadow .15s ease;
+    }
+    [data-testid="stTextInputRootElement"]:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(0, 113, 227, .15);
+    }
+    [data-testid="stTextInputField"] { padding: 9px 12px; font-size: 15px; }
+    [data-testid="stTextInputField"]::placeholder { color: #6e6e73; opacity: 1; }
+    [data-testid="stWidgetLabel"] { font-size: 13px; font-weight: 500; color: var(--muted); }
+    [data-testid="InputInstructions"] { display: none; }  /* overlapped the placeholder */
+
+    /* Buttons */
+    [data-testid="stBaseButton-primary"],
+    [data-testid="stBaseButton-primaryFormSubmit"] {
+      min-height: 42px;
+      border-radius: 10px;
+      font-weight: 500;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, .06);
+    }
+    [data-testid="stBaseButton-secondary"] {
+      min-height: 40px;
+      border-radius: 10px;
+      border: 1px solid var(--field-line);
+      background: #fff;
+      font-weight: 500;
+    }
+    [data-testid^="stBaseButton-"]:active { transform: scale(.99); }
+
+    /* Info callouts read as quiet cards, not blue slabs. */
+    [data-testid="stAlertContainer"] { border-radius: 12px; padding: 12px 14px; }
+    [data-testid="stAlertContainer"]:has([data-testid="stAlertContentInfo"]) {
+      background: #fff;
+      border: 1px solid var(--line);
+    }
+
+    /* Tabs, tables and panels */
+    [data-baseweb="tab-list"] { gap: 0.25rem; border-bottom: 1px solid var(--line); }
+    [data-baseweb="tab"] { font-weight: 500; }
+    [data-testid="stDataFrame"] {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    [data-testid="stExpander"] {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    hr { border-color: var(--line); }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 DEFAULTS: dict = {
     "kiwi": None,
     "version": None,
@@ -85,7 +180,7 @@ def preview_dialog(execution_id: int, reference: bytes | None, evidence: list) -
 
 
 with st.sidebar:
-    st.title("🧪 Kiwi ⇄ Excel")
+    st.title("Kiwi ⇄ Excel")
     st.caption("QA-controlled bridge. Kiwi stays the source of truth.")
 
     if state("kiwi") is None:
@@ -120,14 +215,33 @@ with st.sidebar:
             st.rerun()
 
 if state("kiwi") is None:
-    st.title("Kiwi TCMS ⇄ Excel QA bridge")
+    # Landing reads best as one centered column, not a wide empty page.
     st.markdown(
-        "1. Connect with your own Kiwi account in the sidebar.\n"
-        "2. Export a test run to a protected workbook for the client.\n"
-        "3. Upload the returned workbook and review every row.\n"
-        "4. Sync only what you approve."
+        "<style>"
+        "[data-testid='stMainBlockContainer']{max-width:700px;padding-top:4.5rem;}"
+        "[data-testid='stMainBlockContainer'] h1{margin-bottom:.3rem;}"
+        "[data-testid='stMainBlockContainer'] h2"
+        "{font-size:1.05rem;letter-spacing:-0.01em;margin:.3rem 0 .55rem;}"
+        "[data-testid='stMainBlockContainer'] [data-testid='stCaptionContainer']"
+        "{font-size:1.05rem;line-height:1.5;}"
+        "[data-testid='stMainBlockContainer'] [data-testid='stMarkdown'] p"
+        "{line-height:1.75;}"
+        "[data-testid='stMainBlockContainer'] [data-testid='stAlert']{margin-top:.6rem;}"
+        "</style>",
+        unsafe_allow_html=True,
     )
-    st.info("Nothing is written to Kiwi on upload. The staging gate is mandatory.")
+    st.title("Kiwi TCMS ⇄ Excel QA bridge")
+    st.caption(
+        "Send a test run to the client, then sync back only what you approve."
+    )
+    st.markdown("## How it works")
+    st.markdown(
+        "**Connect.** Sign in with your own Kiwi account in the sidebar.  \n"
+        "**Export.** Build a workbook the client can fill in offline.  \n"
+        "**Review.** Upload the returned file and check every row.  \n"
+        "**Sync.** Write back only what you approve."
+    )
+    st.info("Uploading never writes to Kiwi. Nothing syncs until you approve it.")
     st.stop()
 
 kiwi: KiwiSession = state("kiwi")
@@ -136,7 +250,7 @@ kiwi.pick_attachment_mode()
 st.title("Kiwi TCMS ⇄ Excel QA bridge")
 
 export_tab, staging_tab, sync_tab = st.tabs(
-    ["1 · Export", "2 · QA staging", f"3 · Sync ({len(state('synced'))})"]
+    ["Export", "QA staging", f"Sync ({len(state('synced'))})"]
 )
 
 # ---------------------------------------------------------------- export
@@ -163,11 +277,14 @@ with export_tab:
 
         if state("run"):
             run = state("run")
-            st.metric("Test run", run.get("summary", f"#{state('run_id')}"))
-            st.metric("Executions", len(state("executions")))
+            summary = run.get("summary") or f"Run {state('run_id')}"
+            st.caption("Test run")
+            st.markdown(f"**{summary}**")
+            counts = st.columns(2)
+            counts[0].metric("Executions", len(state("executions")))
             if state("export_rows"):
-                st.metric(
-                    "Cases with reference images",
+                counts[1].metric(
+                    "Reference images",
                     sum(1 for row in state("export_rows") if row.reference_png),
                 )
 
@@ -222,8 +339,8 @@ with export_tab:
 
     st.divider()
     st.caption(
-        "The client edits only Status (E), Notes (F) and pastes evidence into "
-        "Evidence Screenshot (G). Everything else is locked."
+        "The client fills Result (N) and What happened (O) per step and pastes "
+        "screenshots into Your screenshot (P). Everything else is locked."
     )
 
 # ---------------------------------------------------------------- staging
@@ -414,11 +531,10 @@ with sync_tab:
         st.caption("Nothing to sync in the current selection.")
 
     blocked = bool(already) and not rearm
-    if st.button(
-        "Sync approved rows",
-        type="primary",
-        disabled=not plan_rows or blocked,
-    ):
+    sync_label = (
+        f"Sync {len(plan_rows)} approved row(s)" if plan_rows else "Sync approved rows"
+    )
+    if st.button(sync_label, type="primary", disabled=not plan_rows or blocked):
         results = []
         progress = st.progress(0.0, text="Syncing…")
         for position, row in enumerate(plan_rows, start=1):

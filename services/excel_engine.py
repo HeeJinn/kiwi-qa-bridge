@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import re
 import zipfile
 from dataclasses import dataclass, field
@@ -11,6 +10,7 @@ from io import BytesIO
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.drawing.image import Image as XLImage
+from openpyxl.formatting.rule import CellIsRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Protection, Side
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.hyperlink import Hyperlink
@@ -51,6 +51,24 @@ class ExportRow:
 
 
 @dataclass
+class Step:
+    number: str = ""
+    who: str = ""
+    username: str = ""
+    action: str = ""
+    expected: str = ""
+    reference: str = ""
+
+
+@dataclass
+class CaseSheet:
+    kind: str = ""
+    before: str = ""
+    automated: str = ""
+    steps: list[Step] = field(default_factory=list)
+
+
+@dataclass
 class ParsedRow:
     row: int
     execution_id: int | None
@@ -79,6 +97,16 @@ class ParseResult:
 
 BLOCKING_FLAGS = ("unknown execution", "overlapping", "invalid status")
 
+# One row per step, like the client's own manual: a step starts at "Step N — who"
+# and carries "Do this", "Expected result" and the reference screenshot name.
+STEP_HEADING = re.compile(r"(?i)^step\s+(\d+)\s*[-\u2013\u2014]\s*(.*)$")
+LABEL_ACTION = re.compile(r"(?i)^do this\s*:?\s*$")
+LABEL_EXPECTED = re.compile(r"(?i)^expected result\s*:?\s*$")
+LABEL_REFERENCE = re.compile(r"(?i)^reference screenshot\s*:?\s*(.*)$")
+SCREENSHOT_LINE = re.compile(r"(?i)^\[screenshot:\s*(.+?)\]\s*$")
+SIGN_IN = re.compile(r"(?i)^sign-in\s*:\s*(.+)$")
+EMAIL = re.compile(r"[\w.+'-]+@[\w.-]+\.\w+")
+
 
 def strip_html(value: str) -> str:
     # Kiwi stores pasted HTML escaped (&lt;a ...&gt;), so unescape before stripping tags.
@@ -98,7 +126,99 @@ def strip_markdown(value: str) -> str:
     text = re.sub(r"\*\*(.+?)\*\*", r"\1", value or "")
     text = re.sub(r"`([^`\n]+)`", r"\1", text)
     text = re.sub(r"(?m)^[ \t]{0,3}#{1,6}[ \t]*", "", text)  # never \s: it eats blank lines
-    return re.sub(r"(?m)^[ \t]*[-*][ \t]+", "• ", text).strip()
+    text = re.sub(r"(?m)^[ \t]*[-*][ \t]+", "• ", text)
+    text = re.sub(r"\*([^*\n]+)\*", r"\1", text)  # italic, after bullets so "* item" survives
+    return text.strip()
+
+
+def _paragraphs(steps_text: str) -> list[str]:
+    return [
+        part.strip()
+        for part in re.split(r"\n\s*\n", strip_markdown(steps_text))
+        if part.strip()
+    ]
+
+
+def _make_step(number: str, who: str, lines: list[str]) -> Step:
+    step = Step(number=number, who=who)
+    action: list[str] = []
+    expected: list[str] = []
+    bucket = action
+    seen_action = False
+    for raw in lines:
+        line = raw.strip()
+        if not line:
+            continue
+        shot = SCREENSHOT_LINE.match(line)
+        if shot:
+            step.reference = step.reference or shot.group(1).strip()
+            continue
+        sign_in = SIGN_IN.match(line)
+        if sign_in and not seen_action:
+            step.username = sign_in.group(1).strip()
+            continue
+        if LABEL_ACTION.match(line):
+            seen_action = True
+            bucket = action
+            continue
+        if LABEL_EXPECTED.match(line):
+            bucket = expected
+            continue
+        reference = LABEL_REFERENCE.match(line)
+        if reference:
+            if reference.group(1).strip():
+                step.reference = reference.group(1).strip().strip("`")
+            continue
+        bucket.append(line)
+    step.action = "\n".join(action).strip()
+    step.expected = "\n".join(expected).strip()
+    if not step.username:
+        emails = EMAIL.findall("\n".join(lines))
+        step.username = next(
+            (mail for mail in emails if mail.startswith("bu2+")),
+            emails[0] if emails else "",
+        )
+    return step
+
+
+def parse_case(steps_text: str) -> CaseSheet:
+    """Kiwi case text -> the manual sheet's columns. Unlabelled text stays in 'Do this'."""
+    case = CaseSheet()
+    preamble: list[str] = []
+    blocks: list[tuple[str, str, list[str]]] = []
+    for paragraph in _paragraphs(steps_text):
+        first_line, _, rest = paragraph.partition("\n")
+        heading = STEP_HEADING.match(first_line)
+        if heading:
+            blocks.append(
+                (heading.group(1), heading.group(2).strip(), [rest] if rest.strip() else [])
+            )
+        elif blocks:
+            blocks[-1][2].append(paragraph)  # still inside the current step
+        else:
+            preamble.append(paragraph)
+
+    case.steps = [
+        _make_step(number, who, "\n".join(parts).splitlines())
+        for number, who, parts in blocks
+    ]
+
+    for paragraph in preamble:
+        first_line, _, rest = paragraph.partition("\n")
+        lower = first_line.lower()
+        if lower.startswith("before you start:"):
+            text = first_line.split(":", 1)[1].strip()
+            case.before = "\n".join(part for part in (text, rest.strip()) if part)
+        elif lower.startswith("automated twin:"):
+            text = first_line.split(":", 1)[1].strip()
+            case.automated = "\n".join(part for part in (text, rest.strip()) if part)
+        elif lower.startswith("recording the result:"):
+            continue  # generic advice, already in the sheet's banner
+        elif not case.kind:
+            case.kind = paragraph
+        else:
+            case.before = "\n\n".join(part for part in (case.before, paragraph) if part)
+    return case
 
 
 def _fit_gallery(data: bytes) -> bytes:
@@ -111,161 +231,176 @@ def _fit_gallery(data: bytes) -> bytes:
     return out.getvalue()
 
 
-def _line_height(text: str, width_chars: int = 66) -> float:
-    """Estimate rendered height; 66 chars is deliberately pessimistic for width 70."""
-    wrapped = sum(max(1, math.ceil(len(part) / width_chars)) for part in str(text).split("\n"))
-    return max(20.0, min(schema.MAX_ROW_HEIGHT_PT, schema.LINE_HEIGHT_PT * wrapped + 4))
-
-
 def image_ext(data: bytes) -> str:
     fmt = (PILImage.open(BytesIO(data)).format or "PNG").lower()
     return {"jpeg": "jpg", "mpo": "jpg"}.get(fmt, fmt)
 
 
-def _style_header(sheet, headers: tuple[str, ...], widths: dict[int, int]) -> None:
-    font = Font(bold=True)
-    fill = PatternFill("solid", fgColor="DDEBF7")
+def _style_header(
+    sheet, headers: tuple[str, ...], widths: dict[int, int], row: int | None = None
+) -> None:
+    row = row or schema.HEADER_ROW
+    font = Font(bold=True, size=10, color=schema.HEADER_FONT_COLOR)
+    fill = PatternFill("solid", fgColor=schema.HEADER_FILL)
+    rule = Side(style="thin", color=schema.RULE_COLOR)
+    border = Border(left=rule, right=rule, top=rule, bottom=rule)
     for col, name in enumerate(headers, start=1):
-        cell = sheet.cell(row=schema.HEADER_ROW, column=col, value=name)
+        cell = sheet.cell(row=row, column=col, value=name)
         cell.font = font
         cell.fill = fill
-        cell.alignment = Alignment(vertical="center", wrap_text=True)
-    sheet.row_dimensions[schema.HEADER_ROW].height = schema.HEADER_HEIGHT_PT
+        cell.border = border
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    sheet.row_dimensions[row].height = schema.HEADER_HEIGHT_PT
     for col, width in widths.items():
         sheet.column_dimensions[sheet.cell(row=1, column=col).column_letter].width = width
 
 
-STEP_HEADING = re.compile(r"(?i)^#{0,6}\s*step\s+\d+\b")
+def _style_banner(sheet) -> None:
+    title = sheet.cell(
+        row=schema.TITLE_ROW, column=schema.COL_MANUAL_ID, value=schema.TITLE_TEXT
+    )
+    title.font = Font(bold=True, size=14)
+    sheet.row_dimensions[schema.TITLE_ROW].height = schema.TITLE_HEIGHT_PT
+
+    sheet.merge_cells(
+        start_row=schema.BLURB_ROW,
+        start_column=1,
+        end_row=schema.BLURB_ROW,
+        end_column=len(schema.HEADERS),
+    )
+    blurb = sheet.cell(row=schema.BLURB_ROW, column=1, value=schema.BLURB_TEXT)
+    blurb.font = Font(size=10)
+    blurb.alignment = Alignment(vertical="top", wrap_text=True)
+    sheet.row_dimensions[schema.BLURB_ROW].height = schema.BLURB_HEIGHT_PT
 
 
-def _step_blocks(steps_text: str) -> list[str]:
-    """One cell per step: the heading plus everything up to the next step."""
-    paragraphs = [
-        part.strip()
-        for part in re.split(r"\n\s*\n", strip_markdown(steps_text))
-        if part.strip()
-    ]
-    blocks: list[str] = []
-    in_step = False
-    for paragraph in paragraphs:
-        if STEP_HEADING.match(paragraph):
-            blocks.append(paragraph)
-            in_step = True
-        elif in_step:
-            blocks[-1] += "\n" + paragraph
-        else:
-            blocks.append(paragraph)
-    return [_drop_repeated_screenshot(block) for block in blocks]
+def _put(sheet, row: int, column: int, value, bold: bool = False) -> None:
+    cell = sheet.cell(row=row, column=column)
+    cell.value = value or None
+    cell.font = Font(size=10, bold=bold)
+    cell.alignment = Alignment(vertical="top", wrap_text=True)
 
 
-def _drop_repeated_screenshot(block: str) -> str:
-    kept: list[str] = []
-    for line in (line.strip() for line in block.splitlines()):
-        match = re.fullmatch(r"\[screenshot: (.+?)\]", line)
-        if match and kept and match.group(1) in kept[-1]:
-            continue  # the step text already names that screenshot
-        kept.append(line)
-    return "\n".join(kept)
+def _manual_id(summary: str, case_id: int) -> str:
+    title = strip_markdown(summary)
+    return title.split(" · ")[0].strip() if " · " in title else f"CASE {case_id}"
 
 
-def _outline_block(sheet, first: int, last: int) -> None:
-    """Draw a box around one case so its rows read as a single card."""
-    side = Side(style=schema.BLOCK_BORDER_STYLE, color=schema.BLOCK_BORDER_COLOR)
-    for row in range(first, last + 1):
-        for col in range(schema.COL_CASE_TEXT, schema.COL_EVIDENCE + 1):
-            cell = sheet.cell(row=row, column=col)
-            current = cell.border
-            cell.border = Border(
-                left=side if col == schema.COL_CASE_TEXT else current.left,
-                right=side if col == schema.COL_EVIDENCE else current.right,
-                top=side if row == first else current.top,
-                bottom=side if row == last else current.bottom,
-            )
+def _rule_row(sheet, row: int) -> None:
+    rule = Side(style="thin", color=schema.RULE_COLOR)
+    border = Border(left=rule, right=rule, top=rule, bottom=rule)
+    for col in range(schema.COL_MANUAL_ID, schema.COL_EVIDENCE + 1):
+        sheet.cell(row=row, column=col).border = border
+
+
+def _result_colours(sheet, first: int, last: int) -> None:
+    for value, colour in schema.RESULT_FILLS.items():
+        sheet.conditional_formatting.add(
+            f"N{first}:N{last}",
+            CellIsRule(
+                operator="equal",
+                formula=[f'"{value}"'],
+                fill=PatternFill("solid", fgColor=colour),
+            ),
+        )
 
 
 def build_workbook(rows: list[ExportRow]) -> bytes:
-    """One row per step; each execution is a shaded block, images go to References."""
+    """One row per step, shaped like the client's own test-script manual."""
     book = Workbook()
     sheet = book.active
     sheet.title = schema.SHEET_TITLE
-    sheet.freeze_panes = f"A{schema.FIRST_DATA_ROW}"
+    sheet.sheet_view.zoomScale = 90
+    sheet.freeze_panes = "F5"
+    _style_banner(sheet)
     _style_header(sheet, schema.HEADERS, schema.COLUMN_WIDTHS)
     sheet.column_dimensions["A"].hidden = True
     sheet.column_dimensions["B"].hidden = True
 
     validation = DataValidation(
         type="list",
-        formula1='"' + ",".join(schema.STATUSES) + '"',
+        formula1='"' + ",".join(schema.RESULT_VALUES) + '"',
         allow_blank=True,
         showErrorMessage=True,
-        errorTitle="Invalid status",
-        error="Choose PASSED, FAILED, BLOCKED or leave blank.",
+        errorTitle="Choose a result",
+        error="Pass, Fail, Blocked or Not applicable.",
         showInputMessage=True,
-        promptTitle="Status",
-        prompt="Pick PASSED, FAILED or BLOCKED.",
+        promptTitle="Result",
+        prompt="Pass, Fail, Blocked or Not applicable.",
     )
     sheet.add_data_validation(validation)
 
     has_references = any(row.references for row in rows)
     gallery = book.create_sheet(schema.SHEET_REFERENCES) if has_references else None
+    gallery_row = 1
     if gallery is not None:
-        _style_header(gallery, ("Case", "Reference screenshot"), {1: 48, 2: 70})
-    gallery_row = schema.FIRST_DATA_ROW
-    blocked_band = PatternFill("solid", fgColor=schema.BAND_COLOR)
+        _style_header(
+            gallery, ("Case", "Reference screenshot"), {1: 48, 2: 70}, row=1
+        )
+        gallery_row = 2
 
+    input_fill = PatternFill("solid", fgColor=schema.INPUT_FILL)
     excel_row = schema.FIRST_DATA_ROW
-    for index, row in enumerate(rows):
-        blocks = _step_blocks(row.steps_text)
+    for row in rows:
+        case = parse_case(row.steps_text)
+        steps = case.steps or [Step(action=strip_markdown(row.steps_text))]
         first = excel_row
-        last = first + len(blocks)
-        texts = [strip_markdown(row.summary) or f"Case {row.case_id}", *blocks]
-
-        for offset, text in enumerate(texts):
-            current = first + offset
-            if index % 2:
-                for col in range(1, len(schema.HEADERS) + 1):
-                    sheet.cell(row=current, column=col).fill = blocked_band
-            cell = sheet.cell(row=current, column=schema.COL_CASE_TEXT, value=text)
-            cell.alignment = Alignment(vertical="top", wrap_text=True)
-            if offset == 0:
-                cell.font = Font(bold=True)
-            sheet.row_dimensions[current].height = _line_height(text)
-
-        sheet.cell(row=first, column=schema.COL_EXEC_ID, value=row.execution_id)
-        sheet.cell(row=first, column=schema.COL_CASE_ID, value=row.case_id)
-
-        link = sheet.cell(row=first, column=schema.COL_REF_IMAGE)
-        link.alignment = Alignment(vertical="top", wrap_text=True)
-        link.protection = Protection(locked=False)
+        last = first + len(steps) - 1
+        gallery_start = None
         if gallery is not None and row.references:
-            link.value = f"Open references ({len(row.references)})"
-            link.font = Font(color="0563C1", underline="single")
-            link.hyperlink = Hyperlink(
-                ref=link.coordinate,
-                location=f"{schema.SHEET_REFERENCES}!A{gallery_row}",
-                display=link.value,
-            )
+            gallery_start = gallery_row
             gallery_row = _write_gallery(gallery, row, gallery_row)
-        else:
-            link.value = "No reference image"
 
-        # One status and one note per case: merge them down the block so the
-        # client sees a single box instead of one per step.
-        for col in (schema.COL_STATUS, schema.COL_NOTES):
-            if last > first:
-                sheet.merge_cells(
-                    start_row=first, start_column=col, end_row=last, end_column=col
+        manual_id = _manual_id(row.summary, row.case_id)
+        kind = case.kind
+        head, separator, tail = kind.rpartition(" — ")
+        if separator and tail[:30] in strip_markdown(row.summary):
+            kind = head  # "Failure — refused at filing — <title>": keep the short label
+        for offset, step in enumerate(steps):
+            current = first + offset
+            if offset == 0:
+                sheet.cell(row=current, column=schema.COL_EXEC_ID, value=row.execution_id)
+                sheet.cell(row=current, column=schema.COL_CASE_ID, value=row.case_id)
+                _put(sheet, current, schema.COL_KIND, kind, bold=True)
+                _put(
+                    sheet,
+                    current,
+                    schema.COL_TEST,
+                    strip_markdown(row.summary) or f"Case {row.case_id}",
+                    bold=True,
                 )
-            block_cell = sheet.cell(row=first, column=col)
-            block_cell.alignment = Alignment(vertical="top", wrap_text=True)
-            block_cell.protection = Protection(locked=False)
+                _put(sheet, current, schema.COL_AUTOMATED, case.automated)
+                _put(sheet, current, schema.COL_BEFORE, case.before)
+            _put(sheet, current, schema.COL_MANUAL_ID, manual_id, bold=offset == 0)
+            _put(sheet, current, schema.COL_STEP, step.number)
+            _put(sheet, current, schema.COL_WHO, step.who)
+            _put(sheet, current, schema.COL_USERNAME, step.username)
+            _put(sheet, current, schema.COL_ACTION, step.action)
+            _put(sheet, current, schema.COL_EXPECTED, step.expected)
 
-        validation.add(f"E{first}:E{last}")
-        for current in range(first, last + 1):
-            sheet.cell(row=current, column=schema.COL_EVIDENCE).protection = Protection(
-                locked=False
-            )
-        _outline_block(sheet, first, last)
+            link = sheet.cell(row=current, column=schema.COL_REFERENCE)
+            link.alignment = Alignment(vertical="top", wrap_text=True)
+            if step.reference:
+                link.value = step.reference
+            elif offset == 0 and gallery_start is not None:
+                link.value = f"Open references ({len(row.references)})"
+            if link.value:
+                link.font = Font(size=10, color=schema.LINK_COLOR, underline="single")
+                if gallery_start is not None:
+                    link.hyperlink = Hyperlink(
+                        ref=link.coordinate,
+                        location=f"{schema.SHEET_REFERENCES}!A{gallery_start}",
+                        display=link.value,
+                    )
+
+            for col in (schema.COL_RESULT, schema.COL_NOTES, schema.COL_EVIDENCE):
+                cell = sheet.cell(row=current, column=col)
+                cell.fill = input_fill
+                cell.protection = Protection(locked=False)
+            _rule_row(sheet, current)
+
+        validation.add(f"N{first}:N{last}")
+        _result_colours(sheet, first, last)
         excel_row = last + 1
 
     sheet.protection.sheet = True
@@ -340,7 +475,8 @@ def parse_workbook(data: bytes, valid_execution_ids: set[int]) -> ParseResult:
 
     sheet = book.active
     header = tuple(
-        sheet.cell(row=schema.HEADER_ROW, column=col).value for col in range(1, 8)
+        sheet.cell(row=schema.HEADER_ROW, column=col).value
+        for col in range(1, len(schema.HEADERS) + 1)
     )
     if header != schema.HEADERS:
         raise SchemaError(
@@ -350,58 +486,82 @@ def parse_workbook(data: bytes, valid_execution_ids: set[int]) -> ParseResult:
 
     blocks: list[dict] = []
     excel_row = schema.FIRST_DATA_ROW
-    while True:
+    while excel_row <= sheet.max_row:
         raw_id = sheet.cell(row=excel_row, column=schema.COL_EXEC_ID).value
         raw_case = sheet.cell(row=excel_row, column=schema.COL_CASE_ID).value
-        raw_text = sheet.cell(row=excel_row, column=schema.COL_CASE_TEXT).value
-        has_text = bool(str(raw_text or "").strip())
-        if raw_id is None and raw_case is None and not has_text:
-            break
+        raw_manual = sheet.cell(row=excel_row, column=schema.COL_MANUAL_ID).value
+        if raw_id is None and raw_case is None and not str(raw_manual or "").strip():
+            if blocks:
+                break  # first empty row after the data ends
+            excel_row += 1
+            continue
         if raw_id is not None or raw_case is not None:
             blocks.append(
                 {
                     "row": excel_row,
                     "execution_id": _as_int(raw_id),
                     "case_id": _as_int(raw_case),
-                    "summary": str(raw_text or "").split("\n", 1)[0].strip(),
+                    "summary": str(
+                        sheet.cell(row=excel_row, column=schema.COL_TEST).value or ""
+                    )
+                    .split("\n", 1)[0]
+                    .strip(),
                     "last": excel_row,
-                    "status": None,
-                    "notes": "",
+                    "results": [],
+                    "notes": [],
                 }
             )
         elif not blocks:
             excel_row += 1
             continue
-        else:
-            blocks[-1]["last"] = excel_row
-
         block = blocks[-1]
-        status = _status_at(sheet, excel_row)
-        if status and block["status"] is None:
-            block["status"] = status
-        notes = _notes_at(sheet, excel_row)
-        if notes and not block["notes"]:
-            block["notes"] = notes
+        block["last"] = excel_row
+        step = str(sheet.cell(row=excel_row, column=schema.COL_STEP).value or "").strip()
+        block["results"].append(
+            (step, sheet.cell(row=excel_row, column=schema.COL_RESULT).value)
+        )
+        note = sheet.cell(row=excel_row, column=schema.COL_NOTES).value
+        if note is not None and str(note).strip():
+            block["notes"].append((step, str(note).strip()))
         excel_row += 1
 
     rows: dict[int, ParsedRow] = {}
     for block in blocks:
-        execution_id = block["execution_id"]
-        status = block["status"]
+        statuses: list[str] = []
+        invalid = False
+        failed_without_note = False
+        for step, raw_result in block["results"]:
+            text = str(raw_result).strip() if raw_result is not None else ""
+            if not text:
+                continue
+            mapped = schema.RESULT_TO_STATUS.get(text.lower())
+            if mapped is None:
+                invalid = True
+                continue
+            statuses.append(mapped)
+            if mapped == "FAILED" and not any(s == step for s, _ in block["notes"]):
+                failed_without_note = True
+        status = next(
+            (name for name in ("FAILED", "BLOCKED", "PASSED", "WAIVED") if name in statuses),
+            None,
+        )
+        notes = "\n".join(
+            f"Step {step}: {note}" if step else note for step, note in block["notes"]
+        )
         flags: list[str] = []
-        if execution_id is None or execution_id not in valid_execution_ids:
+        if block["execution_id"] is None or block["execution_id"] not in valid_execution_ids:
             flags.append("unknown execution")
-        if status and status not in schema.STATUSES:
+        if invalid:
             flags.append("invalid status")
-        if status == "FAILED" and not block["notes"]:
+        if failed_without_note:
             flags.append("FAILED without notes")
         rows[block["row"]] = ParsedRow(
             row=block["row"],
-            execution_id=execution_id,
+            execution_id=block["execution_id"],
             case_id=block["case_id"],
             summary=block["summary"],
             client_status=status,
-            notes=block["notes"],
+            notes=notes,
             flags=flags,
         )
 
@@ -419,8 +579,6 @@ def parse_workbook(data: bytes, valid_execution_ids: set[int]) -> ParseResult:
         except Exception:  # noqa: S112 - skip unreadable image blobs
             continue
 
-        if col == schema.REF_ANCHOR_COL:
-            continue  # our own reference image
         evidence = EvidenceImage(
             data=blob, ext=ext, source_row=start_row + 1, source_col=col + 1
         )
@@ -461,14 +619,3 @@ def parse_workbook(data: bytes, valid_execution_ids: set[int]) -> ParseResult:
 
     parsed = sorted(rows.values(), key=lambda r: r.row)
     return ParseResult(rows=parsed, orphans=orphans, warnings=warnings)
-
-
-def _status_at(sheet, row: int) -> str | None:
-    value = sheet.cell(row=row, column=schema.COL_STATUS).value
-    text = str(value).strip().upper() if value is not None else ""
-    return text or None
-
-
-def _notes_at(sheet, row: int) -> str:
-    value = sheet.cell(row=row, column=schema.COL_NOTES).value
-    return str(value).strip() if value is not None else ""

@@ -114,21 +114,28 @@ skills with verified payloads, write a short operator README section in
 
 Done from the first real-Excel review:
 
-- ✅ One row per step line, alternating block fill, title row bold — the 6,000
-  character case text is no longer clipped by the 409 pt row cap.
-- ✅ `**`/backticks/heading markers stripped; escaped HTML unescaped before tag
-  stripping; `<img>` shown as `[screenshot: <file>]`.
-- ✅ Every case image on a `References` sheet, JPEG, 400 px wide; column D is an
-  internal hyperlink to the block. Whole run (135 images) = 5.7 MB.
+- ✅ One row per step, reshaped to the client's own manual (`LS Manual`): Manual
+  ID / Kind / Test / Automated twin / Before you start / Step / Who / Username /
+  Do this / Expected result / Reference screenshot / Result / What happened /
+  Your screenshot. Navy header on row 4 under a banner; yellow client columns.
+- ✅ `**`/italics/backticks/heading markers stripped; escaped HTML unescaped
+  before tag stripping; `<img>` shown as `[screenshot: <file>]`.
+- ✅ Every case image on a `References` sheet, JPEG, 400 px wide; column M is an
+  internal hyperlink to the block. Whole run (127 images) = 5.7 MB.
 - ✅ Tall images capped at 520 px so they never overflow the 409 pt row.
-- ✅ Status prompt on E, validation per block; run statuses refreshed after sync.
+- ✅ Result dropdown per step (Pass/Fail/Blocked/Not applicable) with colour
+  formatting; the case verdict is the worst step result at import time.
+- ✅ Status prompt on N, validation per block; run statuses refreshed after sync.
 
 Still open:
 
 - ☐ Open one generated workbook in the company Excel: no repair prompt, dropdown
-  arrow on E, D link jumps to the gallery, screenshots fully visible.
+  arrow on N, M link jumps to the gallery, screenshots fully visible, and rows
+  auto-fit (we no longer set data-row heights).
 - ☐ Decide whether `evidence > 5 MB` blocks the row or skips the image.
 - ☐ Cosmetic: empty Status renders as `None` in the staging editor.
+- ☐ Application/LOA no., Defect ID, Tested by, Date tested (present in the
+  client's manual) are deliberately absent — we cannot sync them back.
 
 Verification: full `pytest`, `ruff`, one end-to-end run export → client edit →
 staging → sync → spot-check in Kiwi; no secrets or client data in `git log -p`.
