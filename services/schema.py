@@ -49,6 +49,8 @@ REF_GALLERY_QUALITY = 82  # JPEG quality; PNG made the file 21 MB
 LINE_HEIGHT_PT = 15
 MAX_ROW_HEIGHT_PT = 409  # Excel's hard limit
 BAND_COLOR = "F2F2F2"  # every other case block
+BLOCK_BORDER_STYLE = "medium"
+BLOCK_BORDER_COLOR = "9E9E9E"  # the block outline a non-technical reader follows
 PROTECTION_PASSWORD = "qa-export"  # deterrence only, not a secret
 
 MAX_EVIDENCE_BYTES = 5 * 1024 * 1024

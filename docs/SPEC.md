@@ -51,8 +51,9 @@ defined in `docs/PLAN.md §4`.
 
 - AC2.1 Workbook contains one block per execution, in stable `Execution_ID` order,
   with the exact header row from the schema. A block starts with the row carrying
-  A/B, the case title and the D reference link, then one row per step line of
-  `TestCase.text`; blocks alternate a light fill.
+  A/B, the case title and the D reference link, then one row per step, each step
+  (heading, actions, expected result, screenshot name) held in one cell; blocks
+  alternate a light fill and are outlined.
 - AC2.2 Columns A/B are hidden and locked; C and D are locked; sheet protection
   is on; only E, F, G are editable.
 - AC2.3 Column E has a data-validation list `PASSED,FAILED,BLOCKED`; blank is

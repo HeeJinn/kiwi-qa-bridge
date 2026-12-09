@@ -11,7 +11,7 @@ from io import BytesIO
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.drawing.image import Image as XLImage
-from openpyxl.styles import Alignment, Font, PatternFill, Protection
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Protection, Side
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.hyperlink import Hyperlink
 from PIL import Image as PILImage
@@ -97,8 +97,8 @@ def strip_markdown(value: str) -> str:
     """Kiwi case text is Markdown; a spreadsheet cell is not. Keep the words, drop the syntax."""
     text = re.sub(r"\*\*(.+?)\*\*", r"\1", value or "")
     text = re.sub(r"`([^`\n]+)`", r"\1", text)
-    text = re.sub(r"(?m)^\s{0,3}#{1,6}\s*", "", text)
-    return re.sub(r"(?m)^\s*[-*]\s+", "• ", text).strip()
+    text = re.sub(r"(?m)^[ \t]{0,3}#{1,6}[ \t]*", "", text)  # never \s: it eats blank lines
+    return re.sub(r"(?m)^[ \t]*[-*][ \t]+", "• ", text).strip()
 
 
 def _fit_gallery(data: bytes) -> bytes:
@@ -111,7 +111,8 @@ def _fit_gallery(data: bytes) -> bytes:
     return out.getvalue()
 
 
-def _line_height(text: str, width_chars: int = 78) -> float:
+def _line_height(text: str, width_chars: int = 66) -> float:
+    """Estimate rendered height; 66 chars is deliberately pessimistic for width 70."""
     wrapped = sum(max(1, math.ceil(len(part) / width_chars)) for part in str(text).split("\n"))
     return max(20.0, min(schema.MAX_ROW_HEIGHT_PT, schema.LINE_HEIGHT_PT * wrapped + 4))
 
@@ -134,15 +135,52 @@ def _style_header(sheet, headers: tuple[str, ...], widths: dict[int, int]) -> No
         sheet.column_dimensions[sheet.cell(row=1, column=col).column_letter].width = width
 
 
-def _steps_lines(steps_text: str) -> list[str]:
-    lines = [line.strip() for line in strip_markdown(steps_text).splitlines() if line.strip()]
+STEP_HEADING = re.compile(r"(?i)^#{0,6}\s*step\s+\d+\b")
+
+
+def _step_blocks(steps_text: str) -> list[str]:
+    """One cell per step: the heading plus everything up to the next step."""
+    paragraphs = [
+        part.strip()
+        for part in re.split(r"\n\s*\n", strip_markdown(steps_text))
+        if part.strip()
+    ]
+    blocks: list[str] = []
+    in_step = False
+    for paragraph in paragraphs:
+        if STEP_HEADING.match(paragraph):
+            blocks.append(paragraph)
+            in_step = True
+        elif in_step:
+            blocks[-1] += "\n" + paragraph
+        else:
+            blocks.append(paragraph)
+    return [_drop_repeated_screenshot(block) for block in blocks]
+
+
+def _drop_repeated_screenshot(block: str) -> str:
     kept: list[str] = []
-    for line in lines:
+    for line in (line.strip() for line in block.splitlines()):
         match = re.fullmatch(r"\[screenshot: (.+?)\]", line)
         if match and kept and match.group(1) in kept[-1]:
             continue  # the step text already names that screenshot
         kept.append(line)
-    return kept
+    return "\n".join(kept)
+
+
+def _outline_block(sheet, first: int, last: int) -> None:
+    """Draw a box around one case so its rows read as a single card."""
+    side = Side(style=schema.BLOCK_BORDER_STYLE, color=schema.BLOCK_BORDER_COLOR)
+    for row in range(first, last + 1):
+        for col in range(schema.COL_CASE_TEXT, schema.COL_EVIDENCE + 1):
+            cell = sheet.cell(row=row, column=col)
+            current = cell.border
+            cell.border = Border(
+                left=side if col == schema.COL_CASE_TEXT else current.left,
+                right=side if col == schema.COL_EVIDENCE else current.right,
+                top=side if row == first else current.top,
+                bottom=side if row == last else current.bottom,
+            )
 
 
 def build_workbook(rows: list[ExportRow]) -> bytes:
@@ -177,10 +215,10 @@ def build_workbook(rows: list[ExportRow]) -> bytes:
 
     excel_row = schema.FIRST_DATA_ROW
     for index, row in enumerate(rows):
-        lines = _steps_lines(row.steps_text)
+        blocks = _step_blocks(row.steps_text)
         first = excel_row
-        last = first + len(lines)
-        texts = [strip_markdown(row.summary) or f"Case {row.case_id}", *lines]
+        last = first + len(blocks)
+        texts = [strip_markdown(row.summary) or f"Case {row.case_id}", *blocks]
 
         for offset, text in enumerate(texts):
             current = first + offset
@@ -211,10 +249,23 @@ def build_workbook(rows: list[ExportRow]) -> bytes:
         else:
             link.value = "No reference image"
 
+        # One status and one note per case: merge them down the block so the
+        # client sees a single box instead of one per step.
+        for col in (schema.COL_STATUS, schema.COL_NOTES):
+            if last > first:
+                sheet.merge_cells(
+                    start_row=first, start_column=col, end_row=last, end_column=col
+                )
+            block_cell = sheet.cell(row=first, column=col)
+            block_cell.alignment = Alignment(vertical="top", wrap_text=True)
+            block_cell.protection = Protection(locked=False)
+
         validation.add(f"E{first}:E{last}")
         for current in range(first, last + 1):
-            for col in (schema.COL_STATUS, schema.COL_NOTES, schema.COL_EVIDENCE):
-                sheet.cell(row=current, column=col).protection = Protection(locked=False)
+            sheet.cell(row=current, column=schema.COL_EVIDENCE).protection = Protection(
+                locked=False
+            )
+        _outline_block(sheet, first, last)
         excel_row = last + 1
 
     sheet.protection.sheet = True
@@ -355,7 +406,9 @@ def parse_workbook(data: bytes, valid_execution_ids: set[int]) -> ParseResult:
         )
 
     orphans: list[EvidenceImage] = []
-    anchored_images = 0
+    # Count anchors on every sheet: the References gallery legitimately holds
+    # images that never appear on the main sheet.
+    anchored_images = sum(len(ws._images) for ws in book.worksheets if ws is not sheet)
     for image in sheet._images:
         anchored_images += 1
         start_row, end_row = _row_span(image.anchor)

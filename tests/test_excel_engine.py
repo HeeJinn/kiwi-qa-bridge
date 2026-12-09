@@ -17,7 +17,11 @@ from services.excel_engine import (
     strip_html,
 )
 
-STEPS = "**Before you start:** read this\nStep 1 — sign in\nStep 2 — open the form"
+STEPS = (
+    "**Before you start:** read this\n\n"
+    "#### Step 1 — sign in\n**Do this**\nOpen the page.\n\n"
+    "#### Step 2 — open the form\nPress the button."
+)
 
 
 def png(color=(200, 30, 30), size=(24, 24)) -> bytes:
@@ -56,23 +60,36 @@ def test_headers_protection_and_dropdown():
     validations = sheet.data_validations.dataValidation
     assert len(validations) == 1
     assert "PASSED" in validations[0].formula1
-    assert "E2:E4" in validations[0].sqref
+    assert "E2:E5" in validations[0].sqref
 
 
-def test_each_step_is_its_own_row_and_blocks_alternate_color():
+def test_each_step_is_one_cell_and_blocks_alternate_color():
     sheet = load_workbook(BytesIO(build_workbook(sample_rows())))[schema.SHEET_TITLE]
 
     assert sheet["C2"].value == "Case 0"
     assert sheet["C3"].value == "Before you start: read this"
-    assert sheet["C4"].value == "Step 1 — sign in"
-    assert sheet["C5"].value == "Step 2 — open the form"
+    assert sheet["C4"].value == "Step 1 — sign in\nDo this\nOpen the page."
+    assert sheet["C5"].value == "Step 2 — open the form\nPress the button."
     assert sheet["C6"].value == "Case 1"
     assert sheet["A2"].value == 101
     assert sheet["A6"].value == 102
     assert sheet["A3"].value is None  # continuation rows carry no ids
 
-    assert sheet["A2"].fill.fgColor.rgb in (None, "00000000")  # first block unshaded
-    assert sheet["A6"].fill.fgColor.rgb == "00" + schema.BAND_COLOR
+    assert sheet["C2"].fill.fgColor.rgb in (None, "00000000")  # first block unshaded
+    assert sheet["C6"].fill.fgColor.rgb == "00" + schema.BAND_COLOR
+
+    assert sheet["C2"].border.top.style == schema.BLOCK_BORDER_STYLE
+    assert sheet["C5"].border.bottom.style == schema.BLOCK_BORDER_STYLE
+    assert sheet["G3"].border.right.style == schema.BLOCK_BORDER_STYLE
+    assert sheet["C5"].border.top.style is None  # only the perimeter is drawn
+
+
+def test_status_and_notes_merge_over_the_whole_block():
+    sheet = load_workbook(BytesIO(build_workbook(sample_rows())))[schema.SHEET_TITLE]
+    merged = {str(cells) for cells in sheet.merged_cells.ranges}
+    assert "E2:E5" in merged
+    assert "F2:F5" in merged
+    assert "G2:G5" not in merged  # evidence is pasted per row
 
 
 def test_markdown_markers_are_stripped():
@@ -94,6 +111,11 @@ def test_reference_link_points_at_the_gallery_sheet():
     assert len(gallery._images) == 1
     assert gallery._images[0].anchor._from.col == 1  # column B
     assert sheet["D6"].value == "No reference image"
+
+
+def test_gallery_sheet_does_not_trigger_the_paste_warning():
+    parsed = parse_workbook(build_workbook(sample_rows()), {101, 102})
+    assert parsed.warnings == []
 
 
 def test_gallery_images_are_never_parsed_as_evidence():
@@ -121,19 +143,19 @@ def test_roundtrip_status_and_notes():
     assert first.include is True
 
 
-def test_status_typed_on_a_step_row_still_counts():
+def test_a_status_written_below_the_merged_anchor_is_still_read():
     data = build_workbook(sample_rows())
     workbook = load_workbook(BytesIO(data))
     sheet = workbook[schema.SHEET_TITLE]
-    sheet["E4"] = "FAILED"  # a continuation row of the first block
-    sheet["F4"] = "typed lower down"
+    sheet.unmerge_cells("E2:E5")  # a client who unprotects and unmerges
+    sheet["E4"] = "FAILED"
+    sheet["F2"] = "typed on a step row"
     buffer = BytesIO()
     workbook.save(buffer)
 
     first = parse_workbook(buffer.getvalue(), {101, 102}).rows[0]
     assert first.client_status == "FAILED"
-    assert first.notes == "typed lower down"
-    assert "FAILED without notes" not in first.flags
+    assert first.notes == "typed on a step row"
 
 
 def test_failed_without_notes_is_flagged():
@@ -228,9 +250,8 @@ def test_duplicate_screenshot_line_is_dropped():
         ExportRow(1, 2, "Case", "Reference screenshot: a.jpg\n[screenshot: a.jpg]", "IDLE")
     ]
     sheet = load_workbook(BytesIO(build_workbook(rows)))[schema.SHEET_TITLE]
-    texts = [str(sheet.cell(row=r, column=3).value) for r in range(2, 6)]
-    assert texts.count("[screenshot: a.jpg]") == 0
-    assert texts[1] == "Reference screenshot: a.jpg"
+    assert sheet["C3"].value == "Reference screenshot: a.jpg"
+    assert sheet["C4"].value is None
 
 
 def test_wrong_header_rejected():

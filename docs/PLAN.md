@@ -85,19 +85,28 @@ session; everything else is recomputed.
 |---|---|---|---|---|---|---|
 | A | Execution_ID | 1 | 0 | 12 | int on the block's first row | hidden, locked |
 | B | Case_ID | 2 | 1 | 12 | int on the block's first row | hidden, locked |
-| C | Test Case & Steps | 3 | 2 | 70 | one row per step line, wrap, top | locked |
+| C | Test Case & Steps | 3 | 2 | 70 | one cell per step, wrap, top | locked |
 | D | Reference Image | 4 | 3 | 26 | `Open references (n)` link to the gallery | locked |
-| E | Status | 5 | 4 | 14 | empty + dropdown, per step row | **editable** |
-| F | Client Notes / Issue | 6 | 5 | 45 | empty, wrap, top, per step row | **editable** |
-| G | Evidence Screenshot | 7 | 6 | 26 | empty (client pastes), per step row | **editable** |
+| E | Status | 5 | 4 | 14 | merged down the block, dropdown | **editable** |
+| F | Client Notes / Issue | 6 | 5 | 45 | merged down the block, wrap, top | **editable** |
+| G | Evidence Screenshot | 7 | 6 | 26 | empty (client pastes), one row per step | **editable** |
 
 Constants:
 
 - Sheet `Test Run`, header in row 1 (height 30, bold, frozen at `A2`), data from
   row 2. Each execution is a **block**: its first row carries A/B/D and the case
-  title, the following rows hold one step line each. Row height is estimated from
-  the line length (15 pt per wrapped line, 20 pt minimum, capped at Excel's 409).
-- Blocks alternate a light grey fill (`F2F2F2`) so a run is easy to see.
+  title, then one row per **step** — the whole step (heading, "Do this", expected
+  result, screenshot name) is the text of a single cell.
+- A step starts at a paragraph beginning `Step N`; following paragraphs belong to
+  it until the next one. Preamble paragraphs (before you start, automated twin,
+  recording the result) stay as their own rows.
+- Row height is estimated from the wrapped line count (15 pt per line at 66
+  chars, 20 pt minimum, capped at Excel's 409). Steps longer than ~27 lines are
+  clipped by Excel itself; the cell still holds the full text.
+- Blocks alternate a light grey fill (`F2F2F2`) and every block is outlined
+  with a medium grey border, so one case reads as one card.
+- E and F are merged down the block: one status and one note per case, not one
+  per step.
 - Headers exactly: `Execution_ID`, `Case_ID`, `Test Case & Steps`,
   `Reference Image`, `Status`, `Client Notes / Issue`, `Evidence Screenshot`.
 - Status list: `PASSED`, `FAILED`, `BLOCKED` (blank allowed = no change).

@@ -14,14 +14,19 @@ user, and only by updating `services/schema.py` first, then `docs/PLAN.md §4`.
 |---|---|---|
 | A | Execution_ID | hidden, locked; first row of each block only |
 | B | Case_ID | hidden, locked; first row of each block only |
-| C | Test Case & Steps | locked, wrap, top-aligned, one row per step line |
+| C | Test Case & Steps | locked, wrap, top-aligned, one cell per step |
 | D | Reference Image | locked; `Open references (n)` internal link |
-| E | Status | editable, dropdown PASSED/FAILED/BLOCKED |
-| F | Client Notes / Issue | editable |
+| E | Status | editable, merged down the block, dropdown PASSED/FAILED/BLOCKED |
+| F | Client Notes / Issue | editable, merged down the block |
 | G | Evidence Screenshot | editable, client pastes here |
 
 - Header row 1, data from row 2, sheet `Test Run`. One execution = one block of
-  rows; blocks alternate fill `F2F2F2`.
+  rows; blocks alternate fill `F2F2F2` and are outlined (`medium`, `9E9E9E`).
+- A block's first row is the case title; every following row is one **step** and
+  its whole text lives in that single cell (heading, Do this, expected result,
+  screenshot name). Steps start at a `Step N` paragraph.
+- E and F are merged down the block so the client sees one Status and one Notes
+  box per case. Evidence in G is never merged: one image per step row.
 - Row height is computed from the wrapped line count (15 pt/line, min 20,
   max 409). Excel silently caps at 409 pt, so no cell can ever show a huge case.
 - Reference screenshots are **not** on the main sheet: they live on the
@@ -70,8 +75,8 @@ user, and only by updating `services/schema.py` first, then `docs/PLAN.md §4`.
 2. A row with an execution id opens a block; the rows below it belong to that
    block until the next id row.
 3. Evidence = images whose anchor column is **6** (G) and whose start row falls
-   inside a block. Status/notes are taken from the first row of the block that
-   has one.
+   inside a block. Status/notes are read from the first row of the block that
+   carries a value (E/F are merged, so normally the anchor row).
 4. Column 3 (D) images are ours: ignore, never upload.
 5. Anything else (columns C/F, header row, below the last row) → orphan, shown
    for manual reassignment. Never guess.
