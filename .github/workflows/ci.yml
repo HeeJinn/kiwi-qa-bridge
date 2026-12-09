@@ -1,0 +1,26 @@
+name: CI
+
+# Runs on every pull request and is reused by publish.yml, so an image can never
+# be published from a commit that fails lint or tests.
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the image we ship
+        run: docker build --tag kiwi-qa-bridge:ci .
+
+      - name: Lint
+        run: docker run --rm kiwi-qa-bridge:ci ruff check .
+
+      - name: Test
+        run: docker run --rm kiwi-qa-bridge:ci python -m pytest

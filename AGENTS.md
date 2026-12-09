@@ -62,6 +62,26 @@ the web UI if demo data must go.
 | `tests/` | `pytest`; fixtures are generated in memory, never committed |
 | `docs/` | SPEC, PLAN, TASKS (index below) |
 
+## Branches and environments
+
+Two long-lived branches, one per environment. Nothing is pushed straight to
+`main`.
+
+| Branch | Environment | Image tag |
+|---|---|---|
+| `staging` | staging host, port 8502 | `ghcr.io/heejinn/kiwi-qa-bridge:staging` |
+| `main` | production host, port 8501 | `ghcr.io/heejinn/kiwi-qa-bridge:latest` |
+
+- Feature work: branch off `staging` → pull request → **CI** (`.github/workflows/ci.yml`:
+  `docker build`, `ruff`, `pytest` inside the image) → merge.
+- `publish.yml` runs the same tests, then pushes the branch tag plus
+  `:sha-<7>`; a `v*` tag on `main` also pushes `:<version>` and `:<major>.<minor>`.
+- Promote with a pull request `staging` → `main`, only after the staging host has
+  run the new image. Production rollback = set `IMAGE` to an older `:sha-…` or
+  `:<version>` tag in the host's `.env`, then `docker compose pull && up -d`.
+- Each host has an `.env` beside `compose.yaml` (see `.env.example`); the compose
+  file is identical for both. No credentials live in Git or in the image.
+
 ## Non-negotiable boundaries
 
 1. **Upload never writes to Kiwi.** A sync happens only after QA clicks
@@ -73,8 +93,9 @@ the web UI if demo data must go.
 3. **One column contract.** Export and import both read `services/schema.py`.
    Never restate column letters or indices anywhere else.
 4. **Status IDs are resolved by name at runtime.** Never hardcode Kiwi PKs.
-5. **Only images anchored in the Evidence column are client evidence.** Column D
-   images are our own reference images and must never be re-uploaded to Kiwi.
+5. **Only images anchored in column P (`Your screenshot`) are client evidence.**
+   Reference screenshots live on the `References` sheet and are never uploaded
+   back to Kiwi.
 6. **No secrets, client screenshots, internal hostnames/IPs, or real names** in
    Git, docs, or the probe report. Sanitize before writing.
 7. **`services/` is UI-free and testable.** No `streamlit` import outside

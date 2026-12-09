@@ -1,7 +1,8 @@
 services:
   app:
     build: .
-    image: kiwi-qa-bridge:local
+    # On a server this is the published image; locally it stays the local build.
+    image: ${IMAGE:-kiwi-qa-bridge:local}
     ports:
       - "${APP_PORT:-8501}:8501"
     environment:
