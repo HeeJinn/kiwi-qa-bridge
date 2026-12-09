@@ -340,8 +340,9 @@ def build_workbook(rows: list[ExportRow]) -> bytes:
         gallery_row = 2
 
     input_fill = PatternFill("solid", fgColor=schema.INPUT_FILL)
+    band_fill = PatternFill("solid", fgColor=schema.BAND_COLOR)
     excel_row = schema.FIRST_DATA_ROW
-    for row in rows:
+    for index, row in enumerate(rows):
         case = parse_case(row.steps_text)
         steps = case.steps or [Step(action=strip_markdown(row.steps_text))]
         first = excel_row
@@ -361,6 +362,9 @@ def build_workbook(rows: list[ExportRow]) -> bytes:
             kind = head
         for offset, step in enumerate(steps):
             current = first + offset
+            if index % 2:  # every other test reads as a grey block
+                for col in range(schema.COL_MANUAL_ID, schema.COL_REFERENCE + 1):
+                    sheet.cell(row=current, column=col).fill = band_fill
             if offset == 0:
                 sheet.cell(row=current, column=schema.COL_EXEC_ID, value=row.execution_id)
                 sheet.cell(row=current, column=schema.COL_CASE_ID, value=row.case_id)

@@ -94,6 +94,7 @@ HEADER_FONT_COLOR = "FFFFFF"
 INPUT_FILL = "FFF9C4"  # yellow: the client fills these
 LINK_COLOR = "0563C1"
 RULE_COLOR = "BFBFBF"
+BAND_COLOR = "F2F2F2"  # every other test block, columns C:M only
 RESULT_FILLS = {
     "Pass": "C6EFCE",
     "Fail": "FFC7CE",

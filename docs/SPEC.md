@@ -54,7 +54,8 @@ defined in `docs/PLAN.md §4`.
   A block starts with the row carrying A/B and the case context (Manual ID, Kind,
   Test, Automated twin, Before you start), then **one row per step**: Step, Who,
   Username, Do this, Expected result and Reference screenshot each in their own
-  column. Cells are ruled; there is no banding (matches the client's manual).
+  column. Cells are ruled and alternate tests are filled light grey on C:M, so a
+  block reads as one band; the yellow input columns never take the band.
 - AC2.2 Columns A/B are hidden and locked; C–M are locked; sheet protection is on;
   only N (Result), O (What happened) and P (Your screenshot) are editable.
 - AC2.3 Column N has a data-validation list `Pass,Fail,Blocked,Not applicable`;

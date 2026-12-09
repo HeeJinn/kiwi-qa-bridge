@@ -133,6 +133,10 @@ def test_cells_are_ruled_and_client_columns_are_yellow():
     assert sheet["K5"].border.left.style == "thin"
     assert sheet["P5"].border.right.style == "thin"
     assert sheet["K6"].border.top.style == "thin"
+    assert sheet["C5"].fill.fgColor.rgb in (None, "00000000")  # first test unshaded
+    assert sheet["C7"].fill.fgColor.rgb == "00" + schema.BAND_COLOR
+    assert sheet["M8"].fill.fgColor.rgb == "00" + schema.BAND_COLOR
+    assert sheet["N7"].fill.fgColor.rgb == "00" + schema.INPUT_FILL  # yellow wins
     assert sheet["N5"].fill.fgColor.rgb == "00" + schema.INPUT_FILL
     assert sheet["P6"].fill.fgColor.rgb == "00" + schema.INPUT_FILL
     header = sheet.cell(row=schema.HEADER_ROW, column=schema.COL_ACTION)

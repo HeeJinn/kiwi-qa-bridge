@@ -108,7 +108,8 @@ Constants:
   Frozen at `F5` (keeps Manual ID / Kind / Test visible), zoom 90.
 - One execution = a block of **one row per step**. C–G carry the case context on
   the block's first row; C repeats on every row so a printed block still has its
-  ID. Every cell C:P gets a thin rule; there is no banding (the sample has none).
+  ID. Every cell C:P gets a thin rule, and alternate blocks are filled `F2F2F2`
+  on C:M — the client sees one case as one grey band, while N:P stay yellow.
 - A step starts at a paragraph beginning `Step N — who`. Inside it, the lines
   `Do this`, `Expected result` and `Reference screenshot: <file>` fill K, L and M;
   a `Sign-in:` line fills J and is removed from K; anything unlabelled stays in K,

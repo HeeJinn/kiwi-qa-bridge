@@ -39,8 +39,8 @@ user, and only by updating `services/schema.py` first, then `docs/PLAN.md §4`.
 - A step starts at `Step N — who`; `Do this`, `Expected result` and
   `Reference screenshot:` fill K/L/M. A `Sign-in:` line fills J and leaves K.
   Unlabelled text stays in K.
-- Every cell C:P has a thin rule. No banding, no merges (the client's manual has
-  neither) — the block is read by its repeating Manual ID and ruled rows.
+- Every cell C:P has a thin rule, and alternate tests are filled `F2F2F2` on
+  C:M (never on the yellow N:P), so each block reads as one band. No merges.
 - Row heights are unset; Excel auto-fits wrapped text and caps at 409 pt.
 - Reference screenshots are **not** on the main sheet: they live on the
   `References` sheet (JPEG ≤ 900 px stored, 400×520 px displayed) and M links to
