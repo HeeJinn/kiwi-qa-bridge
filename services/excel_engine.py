@@ -352,10 +352,13 @@ def build_workbook(rows: list[ExportRow]) -> bytes:
             gallery_row = _write_gallery(gallery, row, gallery_row)
 
         manual_id = _manual_id(row.summary, row.case_id)
+        title = strip_markdown(row.summary)
         kind = case.kind
-        head, separator, tail = kind.rpartition(" — ")
-        if separator and tail[:30] in strip_markdown(row.summary):
-            kind = head  # "Failure — refused at filing — <title>": keep the short label
+        while True:  # "Failure — refused at filing — <title>": keep the short label
+            head, separator, tail = kind.rpartition(" — ")
+            if not separator or tail[:30] not in title:
+                break
+            kind = head
         for offset, step in enumerate(steps):
             current = first + offset
             if offset == 0:

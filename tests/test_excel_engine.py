@@ -311,6 +311,18 @@ def test_kind_drops_a_repeated_title():
     sheet = load_workbook(BytesIO(saved(rows)))[schema.SHEET_TITLE]
     assert sheet["D5"].value == "Failure"
 
+    rows = [
+        ExportRow(
+            1,
+            2,
+            "DSP-M12 · F5 · Disposal — the evaluator asks",
+            "Variation — answered — F5 · Disposal — the evaluator asks",
+            "IDLE",
+        )
+    ]
+    sheet = load_workbook(BytesIO(saved(rows)))[schema.SHEET_TITLE]
+    assert sheet["D5"].value == "Variation — answered"
+
 
 def test_a_case_without_step_headings_still_exports():
     rows = [ExportRow(1, 2, "Case", "Just some text\nwith no steps.", "IDLE")]
