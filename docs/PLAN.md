@@ -31,8 +31,8 @@ class ExportRow:
     case_id: int
     summary: str
     steps_text: str          # plain text, HTML stripped
-    reference_png: bytes | None
     current_status: str
+    references: list[tuple[str, bytes]]  # (filename, image bytes), all case images
 
 @dataclass
 class EvidenceImage:
@@ -83,30 +83,38 @@ session; everything else is recomputed.
 
 | Col | Field | 1-based | 0-based anchor | Width | Row 2+ | Locked |
 |---|---|---|---|---|---|---|
-| A | Execution_ID | 1 | 0 | 12 | int | hidden, locked |
-| B | Case_ID | 2 | 1 | 12 | int | hidden, locked |
-| C | Test Case & Steps | 3 | 2 | 70 | text, wrap, top | locked |
-| D | Reference Image | 4 | 3 | 26 | image anchored `D{r}` | locked |
-| E | Status | 5 | 4 | 14 | empty + dropdown | **editable** |
-| F | Client Notes / Issue | 6 | 5 | 45 | empty, wrap, top | **editable** |
-| G | Evidence Screenshot | 7 | 6 | 26 | empty (client pastes) | **editable** |
+| A | Execution_ID | 1 | 0 | 12 | int on the block's first row | hidden, locked |
+| B | Case_ID | 2 | 1 | 12 | int on the block's first row | hidden, locked |
+| C | Test Case & Steps | 3 | 2 | 70 | one row per step line, wrap, top | locked |
+| D | Reference Image | 4 | 3 | 26 | `Open references (n)` link to the gallery | locked |
+| E | Status | 5 | 4 | 14 | empty + dropdown, per step row | **editable** |
+| F | Client Notes / Issue | 6 | 5 | 45 | empty, wrap, top, per step row | **editable** |
+| G | Evidence Screenshot | 7 | 6 | 26 | empty (client pastes), per step row | **editable** |
 
 Constants:
 
-- Sheet name `Test Run`, header in row 1 (height 30, bold, frozen at `A2`),
-  data from row 2, data row height **120 pt**, gridlines on.
+- Sheet `Test Run`, header in row 1 (height 30, bold, frozen at `A2`), data from
+  row 2. Each execution is a **block**: its first row carries A/B/D and the case
+  title, the following rows hold one step line each. Row height is estimated from
+  the line length (15 pt per wrapped line, 20 pt minimum, capped at Excel's 409).
+- Blocks alternate a light grey fill (`F2F2F2`) so a run is easy to see.
 - Headers exactly: `Execution_ID`, `Case_ID`, `Test Case & Steps`,
   `Reference Image`, `Status`, `Client Notes / Issue`, `Evidence Screenshot`.
 - Status list: `PASSED`, `FAILED`, `BLOCKED` (blank allowed = no change).
 - Protection: `ws.protection.sheet = True`, password `qa-export`
   (deterrence only, see SPEC E11). Only E/F/G cells get
   `Protection(locked=False)`.
-- Reference image: normalized to PNG via Pillow, longest side ≤ 150 px, anchored
-  at `D{r}`, first image only (extra attachments are a v1 limitation).
-- Data validation on the `E2:E{last}` range:
+- `TestCase.text` is HTML-escaped Markdown: unescape first, turn `<img>` into
+  `[screenshot: <file>]`, strip tags, then drop `**`, backticks, heading and
+  bullet markers. Skipped screenshot lines whose filename the step already names.
+- References: every image attached to the case goes to a second sheet
+  `References`, one per two rows, filename in column A, JPEG ≤ 900 px stored and
+  scaled to 400 px wide / 520 px tall (390 pt, under the row cap). Column D links
+  to that block with an internal hyperlink. No network access is needed to read it.
+- Data validation on each block's `E{first}:E{last}` range:
   `type="list"`, `formula1='"PASSED,FAILED,BLOCKED"'`, `allow_blank=True`,
-  `showErrorMessage=True`. Do **not** set `showDropDown=True` — in OOXML that
-  flag *hides* the dropdown.
+  `showErrorMessage=True`, plus an input prompt. Do **not** set
+  `showDropDown=True` — in OOXML that flag *hides* the dropdown.
 
 `openpyxl` image anchors are **0-based**: column G is `col == 6`. This off-by-one
 is the single most likely mapping bug; it is asserted in a test.
@@ -126,13 +134,14 @@ exist, so everything is read with `filter({"pk": ...})` / `filter({...})`.
 3. Per execution (dedupe by `case_id`):
    - `case = exec.TestCase.filter({"pk": case_id})[0]`.
    - summary = `case["summary"]` (also present as `case__summary`);
-     steps text = `case["text"]` HTML-stripped (`<br>`, `</p>`, `</div>` →
-     newline, tags removed, entities unescaped). `notes` is not the steps.
-   - reference image: `exec.TestCase.list_attachments(case_id)`, keep entries
-     whose URL ends in an image extension, download **one** (see §7 download
-     recipe: rewrite host, authenticated session), verify with Pillow,
-     downscale, re-encode PNG. Probe confirmed images are **attachments only**,
-     not embedded in `text`/`notes`.
+     steps text = `case["text"]` HTML-stripped: **unescape first** (Kiwi stores
+     pasted HTML escaped), `<img>` → `[screenshot: <file>]`, then strip tags,
+     `<br>`/`</p>` → newline.
+   - references: `exec.TestCase.list_attachments(case_id)`, keep entries whose URL
+     ends in an image extension, download **all** of them (see §7 download recipe:
+     rewrite host, authenticated session). A failed download aborts that case's
+     export with a per-row warning. Probe confirmed images are **attachments
+     only**, not embedded in `text`/`notes`.
 4. `services/excel_engine.build_workbook(rows) -> bytes` applies §4 and returns
    the saved `BytesIO`. Failures on one case (e.g. image download) do not abort
    the export; record a per-row warning surfaced in the UI.
@@ -153,14 +162,14 @@ exist, so everything is read with `filter({"pk": ...})` / `filter({...})`.
 4. Images: iterate `ws._images`, read `img.anchor._from.row/col` (both
    `OneCellAnchor` and `TwoCellAnchor` expose `_from`).
    - `col == 3` (D): ours → ignore (SPEC E4).
-   - `col == 6` (G): evidence → `row = _from.row + 1`; if that row has no
-     execution id, orphan (E5/E6); otherwise attach to that row.
+   - `col == 6` (G): evidence → `row = _from.row + 1`; find the block whose
+     `first <= row <= last`; no block → orphan (E5/E6).
    - any other column → orphan with row/col (E5).
    - bytes via `img._data()`; extension sniffed with Pillow (`img.format` on
      loaded workbook images is unreliable).
 5. Row-span overlap: `TwoCellAnchor` spans `_from.row.._to.row`; a
-   `OneCellAnchor`/string anchor counts as its own row. Evidence images whose
-   spans intersect are both flagged `overlapping` (E7).
+   `OneCellAnchor`/string anchor counts as its own row. An evidence image whose
+   span touches more than one block flags `overlapping` on each (E7).
 6. Media sanity (E10): count `xl/media/*` via `zipfile`; if it exceeds the
    number of images found on the sheet, add the one-time "paste with Ctrl+V"
    warning.
@@ -270,7 +279,10 @@ attachments. This user cannot delete attachments (`Attachment.remove_attachment`
 
 ## 11. Deliberate v1 scope cuts
 
-- One reference image per row (first attachment).
 - One run per workbook; no run-to-run comparison.
+- No per-step screenshots in the sheet body: the gallery is a flat, ordered list;
+  the step text keeps a `[screenshot: <file>]` marker where Kiwi placed the image.
+- Every case image is downloaded on every export (case 52 has 104); no caching, no
+  dedupe across executions that share a case.
 - No duplicate detection between syncs.
 - No background jobs: sync is a blocking loop with a progress bar.

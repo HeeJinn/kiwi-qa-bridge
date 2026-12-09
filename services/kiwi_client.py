@@ -120,16 +120,23 @@ class KiwiSession:
         return rows[0] if rows else {}
 
     def reference_png(self, case_id: int) -> bytes | None:
+        images = self.reference_images(case_id)
+        return images[0][1] if images else None
+
+    def reference_images(self, case_id: int) -> list[tuple[str, bytes]]:
+        """Every image attached to the case, as (filename, bytes). Raises on a bad download."""
         try:
             attachments = self.rpc.TestCase.list_attachments(case_id)
         except Exception:  # no images is a valid state
-            return None
-        for attachment in attachments:
+            return []
+        images: list[tuple[str, bytes]] = []
+        for attachment in attachments or []:
             url = str(attachment.get("url", ""))
             if not url.lower().endswith(schema.IMAGE_EXTS):
                 continue
-            return self.download(url)
-        return None
+            filename = url.rsplit("/", 1)[-1] or "reference.png"
+            images.append((filename, self.download(url)))
+        return images
 
     def download(self, url: str) -> bytes:
         self._login()
@@ -174,9 +181,9 @@ class KiwiSession:
             if case_id not in cases:
                 cases[case_id] = self.case(case_id)
             case_row = cases[case_id]
-            reference = None
+            references: list[tuple[str, bytes]] = []
             try:
-                reference = self.reference_png(case_id)
+                references = self.reference_images(case_id)
             except KiwiError as exc:
                 warnings.append(f"Execution {execution['id']}: {exc}")
             rows.append(
@@ -186,7 +193,7 @@ class KiwiSession:
                     summary=str(case_row.get("summary") or execution.get("case__summary") or ""),
                     steps_text=strip_html(str(case_row.get("text") or "")),
                     current_status=str(execution.get("status__name") or ""),
-                    reference_png=reference,
+                    references=references,
                 )
             )
         return rows, warnings

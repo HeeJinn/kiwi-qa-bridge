@@ -1,3 +1,5 @@
+import re
+import zipfile
 from io import BytesIO
 
 import pytest
@@ -7,7 +9,15 @@ from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, TwoCellAnchor
 from PIL import Image as PILImage
 
 from services import schema
-from services.excel_engine import ExportRow, SchemaError, build_workbook, parse_workbook
+from services.excel_engine import (
+    ExportRow,
+    SchemaError,
+    build_workbook,
+    parse_workbook,
+    strip_html,
+)
+
+STEPS = "**Before you start:** read this\nStep 1 — sign in\nStep 2 — open the form"
 
 
 def png(color=(200, 30, 30), size=(24, 24)) -> bytes:
@@ -22,9 +32,9 @@ def sample_rows(count: int = 2) -> list[ExportRow]:
             execution_id=101 + index,
             case_id=201 + index,
             summary=f"Case {index}",
-            steps_text="1. open the page\n2. press the button",
+            steps_text=STEPS,
             current_status="IDLE",
-            reference_png=png() if index == 0 else None,
+            references=[("shot-1.png", png())] if index == 0 else [],
         )
         for index in range(count)
     ]
@@ -32,7 +42,7 @@ def sample_rows(count: int = 2) -> list[ExportRow]:
 
 def test_headers_protection_and_dropdown():
     workbook = load_workbook(BytesIO(build_workbook(sample_rows())))
-    sheet = workbook.active
+    sheet = workbook[schema.SHEET_TITLE]
 
     assert tuple(cell.value for cell in sheet[1][:7]) == schema.HEADERS
     assert sheet.protection.sheet is True
@@ -46,14 +56,48 @@ def test_headers_protection_and_dropdown():
     validations = sheet.data_validations.dataValidation
     assert len(validations) == 1
     assert "PASSED" in validations[0].formula1
+    assert "E2:E4" in validations[0].sqref
 
 
-def test_reference_image_is_anchored_in_column_d_and_never_evidence():
+def test_each_step_is_its_own_row_and_blocks_alternate_color():
+    sheet = load_workbook(BytesIO(build_workbook(sample_rows())))[schema.SHEET_TITLE]
+
+    assert sheet["C2"].value == "Case 0"
+    assert sheet["C3"].value == "Before you start: read this"
+    assert sheet["C4"].value == "Step 1 — sign in"
+    assert sheet["C5"].value == "Step 2 — open the form"
+    assert sheet["C6"].value == "Case 1"
+    assert sheet["A2"].value == 101
+    assert sheet["A6"].value == 102
+    assert sheet["A3"].value is None  # continuation rows carry no ids
+
+    assert sheet["A2"].fill.fgColor.rgb in (None, "00000000")  # first block unshaded
+    assert sheet["A6"].fill.fgColor.rgb == "00" + schema.BAND_COLOR
+
+
+def test_markdown_markers_are_stripped():
+    sheet = load_workbook(BytesIO(build_workbook(sample_rows(1))))[schema.SHEET_TITLE]
+    text = " ".join(str(sheet.cell(row=row, column=3).value) for row in range(2, 6))
+    assert "**" not in text
+    assert "Before you start: read this" in text
+
+
+def test_reference_link_points_at_the_gallery_sheet():
+    workbook = load_workbook(BytesIO(build_workbook(sample_rows())))
+    sheet = workbook[schema.SHEET_TITLE]
+    gallery = workbook[schema.SHEET_REFERENCES]
+
+    assert sheet["D2"].value == "Open references (1)"
+    assert sheet["D2"].hyperlink.location.startswith(f"{schema.SHEET_REFERENCES}!A")
+    assert "Execution 101" in gallery["A2"].value
+    assert gallery["A3"].value == "shot-1.png"
+    assert len(gallery._images) == 1
+    assert gallery._images[0].anchor._from.col == 1  # column B
+    assert sheet["D6"].value == "No reference image"
+
+
+def test_gallery_images_are_never_parsed_as_evidence():
     data = build_workbook(sample_rows())
-    sheet = load_workbook(BytesIO(data)).active
-    assert len(sheet._images) == 1
-    assert sheet._images[0].anchor._from.col == schema.REF_ANCHOR_COL
-
     parsed = parse_workbook(data, {101, 102})
     assert all(not row.evidence for row in parsed.rows)
     assert parsed.orphans == []
@@ -62,7 +106,7 @@ def test_reference_image_is_anchored_in_column_d_and_never_evidence():
 def test_roundtrip_status_and_notes():
     data = build_workbook(sample_rows())
     workbook = load_workbook(BytesIO(data))
-    sheet = workbook.active
+    sheet = workbook[schema.SHEET_TITLE]
     sheet["E2"] = "FAILED"
     sheet["F2"] = "button stays grey"
     buffer = BytesIO()
@@ -77,10 +121,25 @@ def test_roundtrip_status_and_notes():
     assert first.include is True
 
 
+def test_status_typed_on_a_step_row_still_counts():
+    data = build_workbook(sample_rows())
+    workbook = load_workbook(BytesIO(data))
+    sheet = workbook[schema.SHEET_TITLE]
+    sheet["E4"] = "FAILED"  # a continuation row of the first block
+    sheet["F4"] = "typed lower down"
+    buffer = BytesIO()
+    workbook.save(buffer)
+
+    first = parse_workbook(buffer.getvalue(), {101, 102}).rows[0]
+    assert first.client_status == "FAILED"
+    assert first.notes == "typed lower down"
+    assert "FAILED without notes" not in first.flags
+
+
 def test_failed_without_notes_is_flagged():
     data = build_workbook(sample_rows())
     workbook = load_workbook(BytesIO(data))
-    workbook.active["E2"] = "FAILED"
+    workbook[schema.SHEET_TITLE]["E2"] = "FAILED"
     buffer = BytesIO()
     workbook.save(buffer)
 
@@ -92,10 +151,10 @@ def test_failed_without_notes_is_flagged():
 def test_evidence_only_from_column_g_and_orphans_elsewhere():
     data = build_workbook(sample_rows())
     workbook = load_workbook(BytesIO(data))
-    sheet = workbook.active
+    sheet = workbook[schema.SHEET_TITLE]
 
     good = XLImage(BytesIO(png((0, 120, 0))))
-    good.anchor = "G3"
+    good.anchor = "G3"  # a step row inside the first block
     sheet.add_image(good)
 
     misplaced = XLImage(BytesIO(png((0, 0, 200))))
@@ -106,37 +165,78 @@ def test_evidence_only_from_column_g_and_orphans_elsewhere():
     workbook.save(buffer)
     parsed = parse_workbook(buffer.getvalue(), {101, 102})
 
-    assert [row.execution_id for row in parsed.rows if row.evidence] == [102]
+    assert [row.execution_id for row in parsed.rows if row.evidence] == [101]
     assert len(parsed.orphans) == 1
     assert parsed.orphans[0].source_col == schema.COL_CASE_TEXT
 
 
-def test_overlapping_evidence_is_flagged():
+def test_evidence_spanning_two_blocks_flags_both():
     data = build_workbook(sample_rows(3))
     workbook = load_workbook(BytesIO(data))
-    sheet = workbook.active
+    sheet = workbook[schema.SHEET_TITLE]
 
     wide = XLImage(BytesIO(png()))
     wide.anchor = TwoCellAnchor(
-        _from=AnchorMarker(col=6, row=1), to=AnchorMarker(col=7, row=3)
+        _from=AnchorMarker(col=6, row=1), to=AnchorMarker(col=7, row=9)
     )
     sheet.add_image(wide)
-    extra = XLImage(BytesIO(png()))
-    extra.anchor = "G4"
-    sheet.add_image(extra)
 
     buffer = BytesIO()
     workbook.save(buffer)
     parsed = parse_workbook(buffer.getvalue(), {101, 102, 103})
 
-    flagged = [row.execution_id for row in parsed.rows if "overlapping" in row.flags]
-    assert flagged == [101, 103]
+    assert [row.execution_id for row in parsed.rows if "overlapping" in row.flags] == [
+        101,
+        102,
+        103,
+    ]
+
+
+def test_tall_reference_fits_the_row_cap():
+    tall = ExportRow(
+        execution_id=301,
+        case_id=401,
+        summary="Tall",
+        steps_text="one step",
+        current_status="IDLE",
+        references=[("tall.png", png(size=(200, 3000)))],
+    )
+    data = build_workbook([tall])
+    with zipfile.ZipFile(BytesIO(data)) as archive:
+        drawing = archive.read("xl/drawings/drawing1.xml").decode()
+    heights = [int(cy) / 9525 for cy in re.findall(r'<ext cx="\d+" cy="(\d+)"', drawing)]
+    widths = [int(cx) / 9525 for cx in re.findall(r'<ext cx="(\d+)" cy="\d+"', drawing)]
+    assert heights and max(heights) <= schema.REF_GALLERY_MAX_HEIGHT_PX
+    assert max(widths) <= schema.REF_GALLERY_WIDTH_PX
+
+
+def test_escaped_html_and_image_anchors_become_readable_text():
+    raw = (
+        "Step 1 — select validity<br>"
+        '&lt;a href="/uploads/attachments/testcases_testcase/56/03-validity.jpg"&gt;'
+        '&lt;img src="/uploads/attachments/testcases_testcase/56/03-validity.jpg"&gt;'
+        "&lt;/a&gt;"
+    )
+    text = strip_html(raw)
+    assert text.startswith("Step 1 — select validity")
+    assert "<a" not in text and "&lt;" not in text
+    assert "[screenshot: 03-validity.jpg]" in text
+
+
+def test_duplicate_screenshot_line_is_dropped():
+    rows = [
+        ExportRow(1, 2, "Case", "Reference screenshot: a.jpg\n[screenshot: a.jpg]", "IDLE")
+    ]
+    sheet = load_workbook(BytesIO(build_workbook(rows)))[schema.SHEET_TITLE]
+    texts = [str(sheet.cell(row=r, column=3).value) for r in range(2, 6)]
+    assert texts.count("[screenshot: a.jpg]") == 0
+    assert texts[1] == "Reference screenshot: a.jpg"
 
 
 def test_wrong_header_rejected():
     data = build_workbook(sample_rows())
     workbook = load_workbook(BytesIO(data))
-    workbook.active["A1"] = "ID"
+    workbook[schema.SHEET_TITLE]["A1"] = "ID"
     buffer = BytesIO()
     workbook.save(buffer)
 

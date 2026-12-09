@@ -12,15 +12,21 @@ user, and only by updating `services/schema.py` first, then `docs/PLAN.md §4`.
 
 | Col | Field | Access |
 |---|---|---|
-| A | Execution_ID | hidden, locked |
-| B | Case_ID | hidden, locked |
-| C | Test Case & Steps | locked, wrap, top-aligned |
-| D | Reference Image | locked, our image |
-| E | Status | editable, dropdown PASSED/FAILED/BLANK |
+| A | Execution_ID | hidden, locked; first row of each block only |
+| B | Case_ID | hidden, locked; first row of each block only |
+| C | Test Case & Steps | locked, wrap, top-aligned, one row per step line |
+| D | Reference Image | locked; `Open references (n)` internal link |
+| E | Status | editable, dropdown PASSED/FAILED/BLOCKED |
 | F | Client Notes / Issue | editable |
 | G | Evidence Screenshot | editable, client pastes here |
 
-- Header row 1, data from row 2, sheet `Test Run`, row height 120 pt.
+- Header row 1, data from row 2, sheet `Test Run`. One execution = one block of
+  rows; blocks alternate fill `F2F2F2`.
+- Row height is computed from the wrapped line count (15 pt/line, min 20,
+  max 409). Excel silently caps at 409 pt, so no cell can ever show a huge case.
+- Reference screenshots are **not** on the main sheet: they live on the
+  `References` sheet (JPEG ≤ 900 px stored, 400×520 px displayed) and D links to
+  the block. D anchor scanning stays in the parser purely to ignore stray images.
 - Editable = E, F, G only. (Kickoff prose said D–F; the table is authoritative.)
 - Status blank means "no change", never "PASSED".
 
@@ -39,19 +45,21 @@ user, and only by updating `services/schema.py` first, then `docs/PLAN.md §4`.
   before save.
 - **Protection is deterrence, not security.** Password `qa-export` is documented
   and not a secret. Clients can unprotect; parsing must tolerate that.
-- **Pillow is required** for JPEG/WEBP references: normalize to PNG, longest
-  side ≤ 150 px. Excel/`openpyxl` writes PNG/JPEG reliably, nothing else.
+- **Pillow is required**: gallery images are re-encoded as JPEG (quality 82,
+  ≤ 900 px) because PNG at readable size made a 21 MB workbook. Excel/`openpyxl`
+  writes PNG/JPEG reliably, nothing else.
 - **"Place in Cell" images (Excel 365)** have no floating anchor. Compare
   `xl/media/*` count with the anchors found; warn, don't invent a mapping.
 
 ## Export invariants
 
-1. One row per execution, ascending `Execution_ID`, ids always visible to code
-   (columns A/B) and hidden from the client.
-2. Column D holds only our resized reference image, anchored at its own row.
+1. One block per execution, ascending `Execution_ID`, ids always visible to code
+   (columns A/B, first row of the block) and hidden from the client.
+2. Column D holds only the internal link to the case's gallery block; images are
+   never anchored on the main sheet.
 3. Column G is written **empty** — a clean paste target.
-4. Reference image missing → empty cell, never a placeholder that could be
-   mistaken for evidence.
+4. Reference image missing → "No reference image" text in D, never a placeholder
+   that could be mistaken for evidence.
 5. Header row and the status list come from `schema.py`, not from literals.
 6. The workbook is produced in memory; the exporter returns `bytes`.
 7. Export never calls a write RPC.
@@ -59,17 +67,21 @@ user, and only by updating `services/schema.py` first, then `docs/PLAN.md §4`.
 ## Import invariants
 
 1. Reject the file if `A1:G1` isn't exactly the header tuple.
-2. Evidence = images whose anchor column is **6** (G) and whose row resolves to a
-   data row with an execution id.
-3. Column 3 (D) images are ours: ignore, never upload.
-4. Anything else (columns C/F, header row, below the last row) → orphan, shown
+2. A row with an execution id opens a block; the rows below it belong to that
+   block until the next id row.
+3. Evidence = images whose anchor column is **6** (G) and whose start row falls
+   inside a block. Status/notes are taken from the first row of the block that
+   has one.
+4. Column 3 (D) images are ours: ignore, never upload.
+5. Anything else (columns C/F, header row, below the last row) → orphan, shown
    for manual reassignment. Never guess.
-5. Intersecting row spans → `overlapping` flag on both.
-6. `FAILED` with blank notes → flag, unchecked by default (QA decides).
-7. Unknown execution id, orphan or overlapping = blocking: not syncable until QA
+6. An image whose span crosses a block boundary → `overlapping` flag on each
+   block it touches.
+7. `FAILED` with blank notes → flag, unchecked by default (QA decides).
+8. Unknown execution id, orphan or overlapping = blocking: not syncable until QA
    reassigns/unchecks.
-8. Parsing performs zero network writes. This is tested, not trusted.
-9. No file is written to disk and no parse result outlives the session.
+9. Parsing performs zero network writes. This is tested, not trusted.
+10. No file is written to disk and no parse result outlives the session.
 
 ## QA staging gate (non-negotiable)
 
@@ -84,7 +96,8 @@ user, and only by updating `services/schema.py` first, then `docs/PLAN.md §4`.
 1. Generate a workbook with a run that has 3+ cases, at least one reference
    image and one case without.
 2. Open in the company Excel version: no repair prompt, dropdown works, C/D can't
-   be edited, E/F/G can, images sit inside their rows.
+   be edited, E/F/G can, the D link opens the right gallery block, and each
+   screenshot is fully visible (not clipped by the 409 pt row cap).
 3. Paste 2 screenshots into one G cell and 1 into another; re-import; confirm the
    counts and that no D image appears as evidence.
 4. Paste one screenshot into C by accident; confirm the orphan flag in staging.

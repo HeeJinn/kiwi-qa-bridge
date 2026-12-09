@@ -112,5 +112,23 @@ Goal: close gaps found in real use, refresh `docs/SPEC.md`/`PLAN.md`, fill the
 skills with verified payloads, write a short operator README section in
 `AGENTS.md` if the commands changed.
 
+Done from the first real-Excel review:
+
+- ✅ One row per step line, alternating block fill, title row bold — the 6,000
+  character case text is no longer clipped by the 409 pt row cap.
+- ✅ `**`/backticks/heading markers stripped; escaped HTML unescaped before tag
+  stripping; `<img>` shown as `[screenshot: <file>]`.
+- ✅ Every case image on a `References` sheet, JPEG, 400 px wide; column D is an
+  internal hyperlink to the block. Whole run (135 images) = 5.7 MB.
+- ✅ Tall images capped at 520 px so they never overflow the 409 pt row.
+- ✅ Status prompt on E, validation per block; run statuses refreshed after sync.
+
+Still open:
+
+- ☐ Open one generated workbook in the company Excel: no repair prompt, dropdown
+  arrow on E, D link jumps to the gallery, screenshots fully visible.
+- ☐ Decide whether `evidence > 5 MB` blocks the row or skips the image.
+- ☐ Cosmetic: empty Status renders as `None` in the staging editor.
+
 Verification: full `pytest`, `ruff`, one end-to-end run export → client edit →
 staging → sync → spot-check in Kiwi; no secrets or client data in `git log -p`.

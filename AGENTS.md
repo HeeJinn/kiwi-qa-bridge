@@ -35,7 +35,9 @@ matter. No Kiwi credentials are baked into the image.
 1. Sidebar: Kiwi URL + your own account; **Connect** shows the server version.
 2. **Export** tab: run id → **Load run** → **Build workbook** → **Download workbook**.
 3. Send the `.xlsx` to the client. They may edit only **E** (Status dropdown),
-   **F** (Notes) and paste screenshots into **G** (Evidence), one image per row.
+   **F** (Notes) and paste screenshots into **G** (Evidence) on the row the
+   screenshot belongs to. Column **D** links to that case's block on the
+   `References` sheet, where every reference screenshot is shown full size.
 4. **QA staging** tab: upload the returned file, read the flags, open the
    reference-vs-evidence dialog, and move any image the parser could not place
    next to a row.

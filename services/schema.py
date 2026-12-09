@@ -1,6 +1,7 @@
 """The one Excel column contract. Exporter, importer and UI all read this."""
 
 SHEET_TITLE = "Test Run"
+SHEET_REFERENCES = "References"
 HEADER_ROW = 1
 FIRST_DATA_ROW = 2
 
@@ -41,7 +42,13 @@ COLUMN_WIDTHS = {
 
 ROW_HEIGHT_PT = 120
 HEADER_HEIGHT_PT = 30
-REF_IMAGE_MAX_PX = 150
+REF_GALLERY_MAX_PX = 900  # stored image size on the References sheet
+REF_GALLERY_WIDTH_PX = 400  # display width on screen
+REF_GALLERY_MAX_HEIGHT_PX = 520  # 390 pt, under Excel's 409 pt row cap
+REF_GALLERY_QUALITY = 82  # JPEG quality; PNG made the file 21 MB
+LINE_HEIGHT_PT = 15
+MAX_ROW_HEIGHT_PT = 409  # Excel's hard limit
+BAND_COLOR = "F2F2F2"  # every other case block
 PROTECTION_PASSWORD = "qa-export"  # deterrence only, not a secret
 
 MAX_EVIDENCE_BYTES = 5 * 1024 * 1024

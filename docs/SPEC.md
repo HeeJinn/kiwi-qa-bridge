@@ -49,15 +49,19 @@ QA enters a Test Run ID. The app fetches every `TestExecution` in that run plus
 its `TestCase` (summary/text) and reference image(s), then builds the workbook
 defined in `docs/PLAN.md §4`.
 
-- AC2.1 Workbook contains exactly one row per execution, in stable
-  `Execution_ID` order, with the exact header row from the schema.
+- AC2.1 Workbook contains one block per execution, in stable `Execution_ID` order,
+  with the exact header row from the schema. A block starts with the row carrying
+  A/B, the case title and the D reference link, then one row per step line of
+  `TestCase.text`; blocks alternate a light fill.
 - AC2.2 Columns A/B are hidden and locked; C and D are locked; sheet protection
   is on; only E, F, G are editable.
 - AC2.3 Column E has a data-validation list `PASSED,FAILED,BLOCKED`; blank is
   allowed and means "status unchanged".
-- AC2.4 Reference images are anchored in column D of their own row, resized to
-  fit the row, and never appear in column G.
-- AC2.5 A case with no reference image still exports a normal row (empty D).
+- AC2.4 Every image attached to the case is shown at readable size on a
+  `References` sheet; column D links to that case's block. No reference image is
+  ever placed in column G or on the main sheet.
+- AC2.5 A case with no reference image still exports a normal block (D reads
+  "No reference image").
 - AC2.6 Export works for runs with 0 rows (header only) and shows a warning.
 - AC2.7 Filename is deterministic:
   `Run{run_id}_{run_name_slug}_export.xlsx` (no personal data in the name).
