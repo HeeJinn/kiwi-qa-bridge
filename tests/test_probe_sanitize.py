@@ -31,6 +31,26 @@ def test_normalize_url_strips_run_and_case_pages():
     assert normalize_url("https://host/kiwi/case/12/")[0] == "https://host/kiwi"
 
 
+def test_normalize_url_strips_the_login_page():
+    root, rpc = normalize_url("https://kiwi.example.com/accounts/login/?next=/runs/4/")
+    assert root == "https://kiwi.example.com"
+    assert rpc == "https://kiwi.example.com/xml-rpc/"
+    assert normalize_url("https://host/kiwi/accounts/login/")[0] == "https://host/kiwi"
+
+
+def test_app_and_probe_normalize_url_agree():
+    from services.kiwi_client import normalize_url as app_normalize
+
+    for url in (
+        "https://kiwi.example.com",
+        "https://kiwi.example.com/xml-rpc/",
+        "https://host/kiwi/accounts/login/?next=/runs/4/",
+        "https://host/kiwi/case/12/",
+        "kiwi.example.com:8080/#/run/42",
+    ):
+        assert app_normalize(url) == normalize_url(url)
+
+
 def test_sanitize_url_hides_host_and_ids():
     out = sanitize_url("https://kiwi.internal.example/uploads/attachments/42/evidence.png?x=1")
     assert "kiwi.internal" not in out

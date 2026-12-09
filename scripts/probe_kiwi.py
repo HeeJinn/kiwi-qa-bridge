@@ -84,7 +84,18 @@ def normalize_url(raw: str) -> tuple[str, str]:
     for suffix in ("/xml-rpc", "/json-rpc"):
         path = path.removesuffix(suffix)
     # Pasted UI links look like /runs/4/, /case/12/ or /plan/3/; keep any install prefix.
-    for marker in ("/runs/", "/run/", "/cases/", "/case/", "/plans/", "/plan/", "/testcases/"):
+    for marker in (
+        "/runs/",
+        "/run/",
+        "/cases/",
+        "/case/",
+        "/plans/",
+        "/plan/",
+        "/testcases/",
+        "/accounts/",  # people paste the login page URL
+        "/admin/",
+        "/x/",
+    ):
         path = path.split(marker)[0]
     root = f"{parts.scheme}://{parts.netloc}{path}".rstrip("/")
     return root, root + "/xml-rpc/"
