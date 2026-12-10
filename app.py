@@ -9,7 +9,14 @@ import pandas as pd
 import streamlit as st
 
 from services import schema
-from services.excel_engine import ParseResult, SchemaError, build_workbook, parse_workbook
+from services.excel_engine import (
+    ParseResult,
+    SchemaError,
+    build_workbook,
+    parse_case,
+    parse_workbook,
+    strip_html,
+)
 from services.kiwi_client import KiwiError, KiwiSession
 
 st.set_page_config(page_title="Kiwi ⇄ Excel QA bridge", page_icon="🧪", layout="wide")
@@ -158,6 +165,25 @@ def current_status_by_execution() -> dict[int, str]:
     return {row["id"]: row.get("status__name", "") for row in state("executions")}
 
 
+def case_preview(rows) -> pd.DataFrame:
+    """What the client will get: one line per test, with its row and image counts."""
+    preview = []
+    for row in rows:
+        case = parse_case(row.steps_text)
+        manual_id, _, test = strip_html(row.summary).partition(" · ")
+        preview.append(
+            {
+                "Execution": row.execution_id,
+                "Manual ID": manual_id if test else f"CASE {row.case_id}",
+                "Test": test or manual_id,
+                "Group": case.kind,
+                "Rows": max(1, len(case.steps)),
+                "References": len(row.references),
+            }
+        )
+    return pd.DataFrame(preview)
+
+
 @st.dialog("Evidence check", width="large")
 def preview_dialog(execution_id: int, reference: bytes | None, evidence: list) -> None:
     st.caption(f"Execution {execution_id} · Kiwi reference vs. client evidence")
@@ -257,12 +283,13 @@ export_tab, staging_tab, sync_tab = st.tabs(
 
 
 with export_tab:
+    st.markdown("### 1 · Load a test run")
     left, right = st.columns([2, 3])
     with left:
         run_input = st.number_input(
             "Test Run ID", min_value=1, step=1, value=int(state("run_id") or 1)
         )
-        if st.button("Load run", type="primary"):
+        if st.button("Load run", type="primary", use_container_width=True):
             try:
                 run = kiwi.run_info(int(run_input))
                 executions = kiwi.executions(int(run_input))
@@ -277,37 +304,65 @@ with export_tab:
 
         if state("run"):
             run = state("run")
-            summary = run.get("summary") or f"Run {state('run_id')}"
-            st.caption("Test run")
-            st.markdown(f"**{summary}**")
-            counts = st.columns(2)
-            counts[0].metric("Executions", len(state("executions")))
-            if state("export_rows"):
-                counts[1].metric(
-                    "Reference images",
-                    sum(1 for row in state("export_rows") if row.reference_png),
-                )
+            st.caption(f"Test run {state('run_id')}")
+            st.markdown(f"**{run.get('summary') or 'Untitled run'}**")
 
-            if st.button("Build workbook"):
-                built = False
+    with right:
+        if state("executions"):
+            frame = pd.DataFrame(
+                [
+                    {
+                        "Execution": row["id"],
+                        "Case": row["case"],
+                        "Summary": strip_html(row.get("case__summary", "")),
+                        "Current status": row.get("status__name", ""),
+                    }
+                    for row in state("executions")
+                ]
+            )
+            st.dataframe(
+                frame,
+                hide_index=True,
+                use_container_width=True,
+                height=min(320, 40 + 35 * max(3, len(frame))),
+            )
+        else:
+            st.info("Load a run to see its executions.")
+
+    if state("run"):
+        st.markdown("### 2 · Build and send the workbook")
+        build_col, action_col = st.columns([2, 3])
+        with build_col:
+            build_type = "secondary" if state("export_bytes") else "primary"
+            if st.button(
+                "Rebuild workbook" if state("export_bytes") else "Build workbook",
+                type=build_type,
+                use_container_width=True,
+            ):
                 with st.spinner("Fetching cases and reference images…"):
                     try:
                         rows, warnings = kiwi.export_rows(int(state("run_id")))
                         st.session_state["export_rows"] = rows
                         st.session_state["export_bytes"] = build_workbook(rows)
                         st.session_state["export_name"] = (
-                            f"Run{state('run_id')}_{slug(run.get('summary', ''))}_export.xlsx"
+                            f"Run{state('run_id')}_"
+                            f"{slug(state('run').get('summary', ''))}_export.xlsx"
                         )
                         st.session_state["export_warnings"] = warnings
-                        built = True
                     except KiwiError as exc:
                         st.error(str(exc))
                     except Exception as exc:
                         st.error(f"Could not build the workbook: {exc}")
-                if built:
-                    st.rerun()
+                    else:
+                        st.rerun()
 
-            if state("export_bytes"):
+        with action_col:
+            if not state("export_bytes"):
+                st.caption(
+                    "Build the workbook, then send it to the client. Nothing is "
+                    "written to Kiwi until QA approves the returned rows."
+                )
+            else:
                 st.download_button(
                     "Download workbook",
                     data=state("export_bytes"),
@@ -319,29 +374,26 @@ with export_tab:
                 for warning in state("export_warnings"):
                     st.warning(warning)
 
-    with right:
-        if state("executions"):
-            frame = pd.DataFrame(
-                [
-                    {
-                        "Execution": row["id"],
-                        "Case": row["case"],
-                        "Summary": row.get("case__summary", ""),
-                        "Current status": row.get("status__name", ""),
-                        "Reference": bool(refs_by_execution().get(row["id"])),
-                    }
-                    for row in state("executions")
-                ]
-            )
-            st.dataframe(frame, hide_index=True, use_container_width=True, height=420)
-        else:
-            st.info("Load a run to see its executions.")
+        if state("export_bytes"):
+            preview = case_preview(state("export_rows"))
+            metrics = st.columns(4)
+            metrics[0].metric("Cases", len(preview))
+            metrics[1].metric("Rows", int(preview["Rows"].sum()))
+            metrics[2].metric("Reference images", int(preview["References"].sum()))
+            metrics[3].metric("File size", f"{len(state('export_bytes')) // 1024} KB")
 
-    st.divider()
-    st.caption(
-        "The client fills Result (N) and What happened (O) per step and pastes "
-        "screenshots into Your screenshot (P). Everything else is locked."
-    )
+            with st.expander("What the client will see", expanded=True):
+                st.dataframe(
+                    preview,
+                    hide_index=True,
+                    use_container_width=True,
+                    height=min(420, 40 + 35 * len(preview)),
+                )
+                st.caption(
+                    "One row per step in the workbook. The client fills Result (N) and "
+                    "What happened (O) and pastes screenshots into Your screenshot (P); "
+                    "everything else is locked."
+                )
 
 # ---------------------------------------------------------------- staging
 

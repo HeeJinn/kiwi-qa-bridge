@@ -17,10 +17,10 @@ user, and only by updating `services/schema.py` first, then `docs/PLAN.md §4`.
 | A | Execution_ID | hidden, locked; first row of each block only |
 | B | Case_ID | hidden, locked; first row of each block only |
 | C | Manual ID | locked; repeated on every step row |
-| D | Kind | locked; first row of the block only |
+| D | Group | locked; first row of the block only |
 | E | Test | locked; first row only, bold |
-| F | Automated twin | locked; first row only |
-| G | Before you start | locked; first row only |
+| F | Source | locked; first row only |
+| G | Goal | locked; first row only |
 | H | Step | locked; number on every row |
 | I | Who (desk) | locked; every row |
 | J | Username (sign-in e-mail) | locked; every row |
@@ -36,9 +36,12 @@ user, and only by updating `services/schema.py` first, then `docs/PLAN.md §4`.
   zoom 90. Sheet `Test Run`.
 - One execution = one block of **one row per step**. Case context (C–G) on the
   first row; C repeats on every row.
-- A step starts at `Step N — who`; `Do this`, `Expected result` and
-  `Reference screenshot:` fill K/L/M. A `Sign-in:` line fills J and leaves K.
-  Unlabelled text stays in K.
+- Current Kiwi cases are BDD scripts: `Goal:`, `Who:`, `Status:` and
+  `Group: … Source: x.feature` become G, I, (dropped) and D/F; every
+  `Given/When/Then/And` bullet is its own row (Given/When → K, Then → L).
+- Legacy manuals parse too: a step starts at `Step N — who`; `Do this`,
+  `Expected result` and `Reference screenshot:` fill K/L/M. A `Sign-in:` line
+  fills J and leaves K. Unlabelled text stays in K.
 - Every cell C:P has a thin rule, and alternate tests are filled `F2F2F2` on
   C:M (never on the yellow N:P), so each block reads as one band. No merges.
 - Row heights are unset; Excel auto-fits wrapped text and caps at 409 pt.

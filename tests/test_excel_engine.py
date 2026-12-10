@@ -306,6 +306,73 @@ def test_reference_named_in_the_text_is_not_repeated():
     assert not any("[screenshot:" in value for value in values)
 
 
+BDD = (
+    "**Goal:** An export enterprise selling locally for the first time can file.\n\n"
+    "**Who:** Enterprise user (RBE-A), CEZ\n\n"
+    "**Status:** Ready · **Critical case**\n\n"
+    "- **Given** RBE-A is signed in and has never held a Local Sales LOA\n"
+    "- **When** it chooses Apply, then Local Sales, then New\n"
+    "- **And** it fills in the form and attaches every document\n"
+    '- **Then** eLOA names the variant "Without prior local sales"\n'
+    "- **And** the application status reads \"Received\"\n\n"
+    "**Recording the result:** Passed if every Then and And line matches.\n\n"
+    "Group: Filing. Source: `docs/bdd/features/01-local-sales.feature`."
+)
+
+
+def bdd_row() -> ExportRow:
+    return ExportRow(
+        execution_id=125,
+        case_id=1,
+        summary="UAT-LS-01 · New application, export enterprise without prior local sales",
+        steps_text=BDD,
+        current_status="IDLE",
+    )
+
+
+def test_bdd_script_becomes_one_row_per_gherkin_line():
+    sheet = load_workbook(BytesIO(saved([bdd_row()])))[schema.SHEET_TITLE]
+
+    assert sheet["C5"].value == "UAT-LS-01"
+    assert sheet["D5"].value == "Filing"
+    assert sheet["E5"].value == "New application, export enterprise without prior local sales"
+    assert sheet["F5"].value == "docs/bdd/features/01-local-sales.feature"
+    assert sheet["G5"].value == "An export enterprise selling locally for the first time can file."
+
+    assert [sheet.cell(row=row, column=schema.COL_STEP).value for row in range(5, 10)] == [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+    ]
+    assert sheet["I5"].value == "Enterprise user (RBE-A), CEZ"  # Who repeats on every row
+    assert sheet["K5"].value == "Given RBE-A is signed in and has never held a Local Sales LOA"
+    assert sheet["K7"].value == "And it fills in the form and attaches every document"
+    assert sheet["L5"].value is None  # a Given line is not a result
+    assert sheet["L8"].value == 'Then eLOA names the variant "Without prior local sales"'
+    assert sheet["L9"].value == 'And the application status reads "Received"'
+
+    values = " ".join(str(cell.value) for row in sheet.iter_rows() for cell in row if cell.value)
+    assert "Recording the result" not in values
+    assert "Status:" not in values
+
+
+def test_bdd_verdict_uses_every_row():
+    data = saved([bdd_row()])
+    workbook = load_workbook(BytesIO(data))
+    sheet = workbook[schema.SHEET_TITLE]
+    sheet["N8"] = "Pass"
+    sheet["N9"] = "Fail"
+    sheet["O9"] = "status still reads Draft"
+    buffer = BytesIO()
+    workbook.save(buffer)
+
+    first = parse_workbook(buffer.getvalue(), {125}).rows[0]
+    assert first.client_status == "FAILED"
+    assert first.notes == "Step 5: status still reads Draft"
+
+
 def test_kind_drops_a_repeated_title():
     rows = [
         ExportRow(

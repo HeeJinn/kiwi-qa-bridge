@@ -62,9 +62,10 @@ class Step:
 
 @dataclass
 class CaseSheet:
-    kind: str = ""
-    before: str = ""
-    automated: str = ""
+    kind: str = ""  # Group ("Filing") or the legacy "Failure — refused at filing"
+    goal: str = ""  # "Goal:" or the legacy "Before you start:"
+    source: str = ""  # "Source:" feature file or the legacy "Automated twin:"
+    who: str = ""
     steps: list[Step] = field(default_factory=list)
 
 
@@ -106,6 +107,14 @@ LABEL_REFERENCE = re.compile(r"(?i)^reference screenshot\s*:?\s*(.*)$")
 SCREENSHOT_LINE = re.compile(r"(?i)^\[screenshot:\s*(.+?)\]\s*$")
 SIGN_IN = re.compile(r"(?i)^sign-in\s*:\s*(.+)$")
 EMAIL = re.compile(r"[\w.+'-]+@[\w.-]+\.\w+")
+
+# Current Kiwi cases are BDD scripts: Goal / Who / Status, then Gherkin bullets.
+GHERKIN = re.compile(r"(?i)^[•*\-]\s*(given|when|then|and|but)\b\s*(.*)")
+LABEL = re.compile(
+    r"(?i)^(goal|who|status|group|before you start|automated twin|recording the result)"
+    r"\s*:\s*(.*)"
+)
+SOURCE_SPLIT = re.compile(r"(?is)\bsource\s*:\s*")
 
 
 def strip_html(value: str) -> str:
@@ -181,6 +190,42 @@ def _make_step(number: str, who: str, lines: list[str]) -> Step:
     return step
 
 
+def _label_value(paragraph: str) -> str:
+    """`Goal: text\\nmore` -> `text\\nmore`; the label becomes a column header."""
+    first, _, rest = paragraph.partition("\n")
+    _, _, tail = first.partition(":")
+    return "\n".join(part for part in (tail.strip(), rest.strip()) if part).strip()
+
+
+def _group_and_source(paragraph: str) -> tuple[str, str]:
+    """`Group: Filing. Source: `x.feature`.` -> ('Filing', 'x.feature')."""
+    parts = SOURCE_SPLIT.split(paragraph, maxsplit=1)
+    group = re.sub(r"(?i)^group\s*:\s*", "", parts[0]).strip(" .")
+    source = parts[1].strip().strip("`").rstrip(".") if len(parts) > 1 else ""
+    return group, source
+
+
+def _gherkin_steps(paragraph: str) -> list[Step]:
+    """Given/When become 'Do this'; Then and the And lines under it become the result."""
+    steps: list[Step] = []
+    branch = ""
+    for line in paragraph.splitlines():
+        match = GHERKIN.match(line.strip())
+        if not match:
+            continue
+        word = match.group(1).capitalize()
+        if word.lower() in ("given", "when", "then"):
+            branch = word.lower()
+        text = f"{word} {match.group(2).strip()}".strip()
+        step = Step(number=str(len(steps) + 1))
+        if branch == "then":
+            step.expected = text
+        else:
+            step.action = text
+        steps.append(step)
+    return steps
+
+
 def parse_case(steps_text: str) -> CaseSheet:
     """Kiwi case text -> the manual sheet's columns. Unlabelled text stays in 'Do this'."""
     case = CaseSheet()
@@ -204,20 +249,27 @@ def parse_case(steps_text: str) -> CaseSheet:
     ]
 
     for paragraph in preamble:
-        first_line, _, rest = paragraph.partition("\n")
-        lower = first_line.lower()
-        if lower.startswith("before you start:"):
-            text = first_line.split(":", 1)[1].strip()
-            case.before = "\n".join(part for part in (text, rest.strip()) if part)
-        elif lower.startswith("automated twin:"):
-            text = first_line.split(":", 1)[1].strip()
-            case.automated = "\n".join(part for part in (text, rest.strip()) if part)
-        elif lower.startswith("recording the result:"):
-            continue  # generic advice, already in the sheet's banner
-        elif not case.kind:
+        if any(GHERKIN.match(line.strip()) for line in paragraph.splitlines()):
+            case.steps.extend(_gherkin_steps(paragraph))  # BDD: one row per line
+            continue
+        label = LABEL.match(paragraph.partition("\n")[0])
+        if label:
+            name = label.group(1).lower()
+            if name == "group":
+                case.kind, case.source = _group_and_source(paragraph)
+            elif name == "automated twin":
+                case.source = _label_value(paragraph)
+            elif name == "who":
+                case.who = _label_value(paragraph)
+            elif name in ("goal", "before you start"):
+                case.goal = _label_value(paragraph)
+            continue  # "Status:" and "Recording the result:" are not columns
+        if not case.kind:
             case.kind = paragraph
         else:
-            case.before = "\n\n".join(part for part in (case.before, paragraph) if part)
+            case.goal = "\n\n".join(part for part in (case.goal, paragraph) if part)
+    for step in case.steps:
+        step.who = step.who or case.who
     return case
 
 
@@ -354,6 +406,7 @@ def build_workbook(rows: list[ExportRow]) -> bytes:
 
         manual_id = _manual_id(row.summary, row.case_id)
         title = strip_markdown(row.summary)
+        test_text = title.split(" · ", 1)[1] if " · " in title else title
         kind = case.kind
         while True:  # "Failure — refused at filing — <title>": keep the short label
             head, separator, tail = kind.rpartition(" — ")
@@ -373,11 +426,11 @@ def build_workbook(rows: list[ExportRow]) -> bytes:
                     sheet,
                     current,
                     schema.COL_TEST,
-                    strip_markdown(row.summary) or f"Case {row.case_id}",
+                    test_text or f"Case {row.case_id}",
                     bold=True,
                 )
-                _put(sheet, current, schema.COL_AUTOMATED, case.automated)
-                _put(sheet, current, schema.COL_BEFORE, case.before)
+                _put(sheet, current, schema.COL_AUTOMATED, case.source)
+                _put(sheet, current, schema.COL_BEFORE, case.goal)
             _put(sheet, current, schema.COL_MANUAL_ID, manual_id, bold=offset == 0)
             _put(sheet, current, schema.COL_STEP, step.number)
             _put(sheet, current, schema.COL_WHO, step.who)

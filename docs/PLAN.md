@@ -86,12 +86,12 @@ session; everything else is recomputed.
 | A | Execution_ID | 1 | 0 | 12 | int on the block's first row | hidden, locked |
 | B | Case_ID | 2 | 1 | 12 | int on the block's first row | hidden, locked |
 | C | Manual ID | 3 | 2 | 10 | `DSP-E02`, repeated on every step row | locked |
-| D | Kind | 4 | 3 | 16 | first row only | locked |
+| D | Group | 4 | 3 | 16 | first row only | locked |
 | E | Test | 5 | 4 | 34 | first row only, bold | locked |
-| F | Automated twin | 6 | 5 | 34 | first row only | locked |
-| G | Before you start | 7 | 6 | 36 | first row only | locked |
+| F | Source | 6 | 5 | 34 | first row only | locked |
+| G | Goal | 7 | 6 | 36 | first row only | locked |
 | H | Step | 8 | 7 | 6 | step number, every row | locked |
-| I | Who (desk) | 9 | 8 | 26 | every row | locked |
+| I | Who | 9 | 8 | 26 | every row | locked |
 | J | Username (sign-in e-mail) | 10 | 9 | 34 | every row | locked |
 | K | Do this | 11 | 10 | 62 | every row, wrap, top | locked |
 | L | Expected result | 12 | 11 | 52 | every row, wrap, top | locked |
@@ -105,26 +105,30 @@ Constants:
 - Sheet `Test Run` is laid out like the client's own manual: row 1 title (14 pt
   bold), row 2 the instruction blurb merged `A2:P2`, row 3 a spacer, row 4 the
   navy header (`1F3864`, white bold 10, centered, thin rules), data from row 5.
-  Frozen at `F5` (keeps Manual ID / Kind / Test visible), zoom 90.
+  Frozen at `F5` (keeps Manual ID / Group / Test visible), zoom 90.
 - One execution = a block of **one row per step**. C–G carry the case context on
   the block's first row; C repeats on every row so a printed block still has its
   ID. Every cell C:P gets a thin rule, and alternate blocks are filled `F2F2F2`
   on C:M — the client sees one case as one grey band, while N:P stay yellow.
-- A step starts at a paragraph beginning `Step N — who`. Inside it, the lines
-  `Do this`, `Expected result` and `Reference screenshot: <file>` fill K, L and M;
-  a `Sign-in:` line fills J and is removed from K; anything unlabelled stays in K,
-  so an arbitrary Kiwi case still exports.
-- Preamble: `Before you start:` → G, `Automated twin:` → F, the first other
-  paragraph → D, `Recording the result:` is dropped (the row-2 blurb already says
-  it).
+- Current Kiwi cases are BDD scripts: `Goal:`, `Who:`, `Status:` and
+  `Group: <x>. Source: `x.feature`.` are read as labels, and each
+  `Given/When/Then/And` bullet becomes its own row — Given/When in K, Then in L.
+  `Status:` and `Recording the result:` are dropped (the row-2 blurb covers the
+  latter).
+- Legacy manuals still parse: a step starts at a paragraph beginning
+  `Step N — who`; inside it, the lines `Do this`, `Expected result` and
+  `Reference screenshot: <file>` fill K, L and M; a `Sign-in:` line fills J and is
+  removed from K; anything unlabelled stays in K, so an arbitrary Kiwi case still
+  exports. `Before you start:` → G, `Automated twin:` → F.
+- E holds the case title with the `UAT-LS-01 · ` prefix removed (C already
+  carries it).
 - Row heights: none are set on data rows; Excel auto-fits wrapped text and caps
   at its 409 pt limit. A step longer than ~27 lines is clipped by Excel, but the
   cell still holds the full text.
-- Headers exactly (A→P): `Execution_ID`, `Case_ID`, `Manual ID`, `Kind`, `Test`,
-  `Automated twin (UAT walk)`, `Before you start`, `Step`, `Who (desk)`,
-  `Username (sign-in e-mail)`, `Do this`, `Expected result`,
-  `Reference screenshot`, `Result`, `What happened (if not Pass)`,
-  `Your screenshot`.
+- Headers exactly (A→P): `Execution_ID`, `Case_ID`, `Manual ID`, `Group`,
+  `Test`, `Source`, `Goal`, `Step`, `Who`, `Username (sign-in e-mail)`,
+  `Do this`, `Expected result`, `Reference screenshot`, `Result`,
+  `What happened (if not Pass)`, `Your screenshot`.
 - Result dropdown: `Pass`, `Fail`, `Blocked`, `Not applicable`; column N gets
   conditional formatting (green/red/amber/grey). On import they map to Kiwi
   `PASSED`, `FAILED`, `BLOCKED`, `WAIVED`.

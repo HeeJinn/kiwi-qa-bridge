@@ -115,10 +115,12 @@ skills with verified payloads, write a short operator README section in
 Done from the first real-Excel review:
 
 - ✅ One row per step, reshaped to the client's own manual (`LS Manual`): Manual
-  ID / Kind / Test / Automated twin / Before you start / Step / Who / Username /
+  ID / Group / Test / Source / Goal / Step / Who / Username /
   Do this / Expected result / Reference screenshot / Result / What happened /
   Your screenshot. Navy header on row 4 under a banner; yellow client columns;
   alternate tests filled grey on C:M.
+- ✅ BDD cases (`Goal:` / `Who:` / `Group:` + Given/When/Then bullets) become one
+  row per Gherkin line, so the current Kiwi scripts export in the same shape.
 - ✅ `**`/italics/backticks/heading markers stripped; escaped HTML unescaped
   before tag stripping; `<img>` shown as `[screenshot: <file>]`.
 - ✅ Every case image on a `References` sheet, JPEG, 400 px wide; column M is an

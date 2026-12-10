@@ -30,12 +30,12 @@ HEADERS = (
     "Execution_ID",
     "Case_ID",
     "Manual ID",
-    "Kind",
+    "Group",
     "Test",
-    "Automated twin (UAT walk)",
-    "Before you start",
+    "Source",
+    "Goal",
     "Step",
-    "Who (desk)",
+    "Who",
     "Username (sign-in e-mail)",
     "Do this",
     "Expected result",
@@ -77,13 +77,14 @@ COLUMN_WIDTHS = {
     COL_EVIDENCE: 18,
 }
 
-TITLE_TEXT = "Test scripts — one row per step, in the order the test case lists them"
+TITLE_TEXT = "Test scripts — one row per line, in the order the test case lists them"
 BLURB_TEXT = (
-    "Do what 'Do this' says, compare the screen with 'Expected result', then open "
-    "the reference screenshot. Pick Pass, Fail, Blocked or Not applicable in Result. "
-    "The yellow cells are yours; everything else is locked. If a step does not match, "
-    "say what happened — the QA lead reads it back. Paste your screenshot into "
-    "'Your screenshot' on the step it proves."
+    "Work down the rows: do what 'Do this' says, compare the screen with "
+    "'Expected result', and pick a Result. Passed only if every row matches. Failed "
+    "if any row does not: say what you expected and what you saw, with the "
+    "application number and a screenshot. Blocked if an earlier problem stopped you. "
+    "The yellow cells are yours; everything else is locked. Paste your screenshot "
+    "into 'Your screenshot' on the row it proves."
 )
 
 HEADER_HEIGHT_PT = 32
