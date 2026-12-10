@@ -51,8 +51,8 @@ defined in `docs/PLAN.md §4`.
 
 - AC2.1 Workbook contains one block per execution, in stable `Execution_ID` order,
   with the exact header row from the schema in row 4 under a title/blurb banner.
-  A block starts with the row carrying A/B and the case context (Manual ID, Kind,
-  Test, Automated twin, Before you start), then **one row per step**: Step, Who,
+  A block starts with the row carrying A/B and the case context (Manual ID, Group,
+  Test, Source, Goal), then **one row per step**: Step, Who,
   Username, Do this, Expected result and Reference screenshot each in their own
   column. Cells are ruled and alternate tests are filled light grey on C:M, so a
   block reads as one band; the yellow input columns never take the band.
